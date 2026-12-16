@@ -894,7 +894,168 @@
     },
   };
 
-  const CONCEPTS = [pendulum, orbit, wave, spring, projectile];
+  // ---------------------------------------------------------------- entropy
+  // An ideal gas (molecules bounce off the walls but not each other), so its motion is exactly
+  // reversible: that's what lets "Reverse every molecule" un-mix it.
+  const GAS_MAX = Math.floor(N * 0.4);
+  const LOG_FACT = [0];                                   // ln(k!) for counting arrangements
+  for (let k = 1; k <= GAS_MAX; k++) LOG_FACT[k] = LOG_FACT[k - 1] + Math.log(k);
+  const SUPERSCRIPT = '⁰¹²³⁴⁵⁶⁷⁸⁹';
+  const sup = (n) => String(n).split('').map((d) => SUPERSCRIPT[d]).join('');
+  const BOX_ASPECT = 0.62;                                // box height ÷ width, in the gas's own units
+
+  const entropy = {
+    id: 'entropy',
+    name: 'Entropy',
+    aliases: ['entropy', 'disorder', 'second law', 'thermodynamics', 'mixing', 'diffusion', 'gas', 'arrow of time', 'boltzmann', 'heat death'],
+    lede: 'Why things spread out and never unspread. Entropy counts how many ways the tiny parts of something can be arranged and still look the same from outside.',
+    formula: '<i>S</i> = <i>k</i> ln <i>W</i>',
+    energyLabels: ['Ordered', 'Spread out'],
+    roles: [['box', 0.07], ['wall', 0.03], ['mid', 0.02], ['gas', 0.4], ['dust', 0.48]],
+    params: { n: Math.min(400, GAS_MAX), temp: 1 },
+    steps: [
+      { title: 'Held on one side', body: 'All the gas starts in the left half, behind a wall. There is only one way to have every molecule on the left, so W = 1 and the entropy is zero.' },
+      { title: 'Wall removed', body: 'The molecules keep moving at random. Nothing pulls them to the right, but nothing stops them either, so some wander across.' },
+      { title: 'Spreading out', body: 'Far more arrangements have the gas spread out than bunched up, so random motion almost always heads that way.' },
+      { title: 'Evenly mixed', body: 'About half on each side. The molecules still move, but the overall picture stops changing: entropy is at its maximum.' },
+    ],
+    readoutDefs: [['spread', 'Spread'], ['split', 'Left : right'], ['chance', 'Back by luck']],
+    controls: [
+      { type: 'range', key: 'n', label: 'Molecules', min: 10, max: GAS_MAX, step: 1, fmt: (v) => `${v}` },
+      { type: 'range', key: 'temp', label: 'Temperature', min: 0.4, max: 2.5, step: 0.05, fmt: (v) => (v < 0.8 ? 'Cool' : v < 1.4 ? 'Room' : 'Hot') },
+      { type: 'action', label: 'Start over', run: () => entropy.reset() },
+      { type: 'action', label: 'Reverse every molecule', run: () => entropy.reverse() },
+    ],
+    note: 'Nothing pushes the gas to spread; there are just vastly more spread-out arrangements. Reverse every molecule and it un-mixes, so the laws of motion allow it, but only if every single one is flipped exactly. Try 10 molecules: now and then they all drift back by pure luck.',
+    hint: 'Faster molecules glow brighter.',
+
+    init() { this.reset(); },
+    reset() {
+      const n = this.params.n;
+      this.mn = n; this.mt = this.params.temp;
+      this.X = new Float64Array(GAS_MAX); this.Y = new Float64Array(GAS_MAX);
+      this.VX = new Float64Array(GAS_MAX); this.VY = new Float64Array(GAS_MAX);
+      const sigma = 0.16 * Math.sqrt(this.params.temp);
+      for (let i = 0; i < GAS_MAX; i++) {
+        this.X[i] = rand(0.02, 0.48); this.Y[i] = rand(0.02, BOX_ASPECT - 0.02);
+        const speed = sigma * Math.sqrt(-2 * Math.log(1 - Math.random()));   // 2D Maxwell (Rayleigh) speeds
+        const a = Math.random() * TAU;
+        this.VX[i] = Math.cos(a) * speed; this.VY[i] = Math.sin(a) * speed;
+      }
+      this.sigma = sigma;
+      this.wallUp = true; this.lift = 0; this.wait = 0;
+    },
+    removeWall() { this.wallUp = false; },
+    reverse() { for (let i = 0; i < GAS_MAX; i++) { this.VX[i] = -this.VX[i]; this.VY[i] = -this.VY[i]; } },
+    step(dt) {
+      for (let i = 0; i < this.mn; i++) {
+        let x = this.X[i] + this.VX[i] * dt, y = this.Y[i] + this.VY[i] * dt;
+        if (x < 0) { x = -x; this.VX[i] = -this.VX[i]; }
+        if (x > 1) { x = 2 - x; this.VX[i] = -this.VX[i]; }
+        if (y < 0) { y = -y; this.VY[i] = -this.VY[i]; }
+        if (y > BOX_ASPECT) { y = 2 * BOX_ASPECT - y; this.VY[i] = -this.VY[i]; }
+        if (this.wallUp && x > 0.5) { x = 1 - x; this.VX[i] = -this.VX[i]; }   // bounce off the partition
+        this.X[i] = x; this.Y[i] = y;
+      }
+    },
+    update(dt) {
+      if (this.params.n !== this.mn) this.reset();                          // a new number of molecules starts over
+      if (this.params.temp !== this.mt) {                                    // speeds scale with √temperature
+        const f = Math.sqrt(this.params.temp / this.mt);
+        for (let i = 0; i < GAS_MAX; i++) { this.VX[i] *= f; this.VY[i] *= f; }
+        this.sigma *= f; this.mt = this.params.temp;
+      }
+      if (this.wallUp && (this.wait += dt) > 1.5) this.removeWall();         // give the ordered state a moment first
+      this.lift = this.wallUp ? 0 : Math.min(1, this.lift + dt * 1.6);
+      this.step(dt);
+    },
+    counts() {
+      let L = 0;
+      for (let i = 0; i < this.mn; i++) if (this.X[i] < 0.5) L++;
+      const n = this.mn, f = L / n;
+      const h = (q) => (q > 0 ? -q * Math.log2(q) : 0);
+      const lnW = LOG_FACT[n] - LOG_FACT[L] - LOG_FACT[n - L];             // ways to choose which ones are on the left
+      return { L, R: n - L, spread: h(f) + h(1 - f), lnW };
+    },
+    frame() {
+      this.bw = Math.min(stage.w * 0.88, (stage.h * 0.72) / BOX_ASPECT);
+      this.bh = this.bw * BOX_ASPECT;
+      this.bx = stage.x + (stage.w - this.bw) / 2;
+      this.by = stage.y + (stage.h - this.bh) / 2;
+      this.c = this.counts();
+      this.glowCenter = null;
+    },
+    placeOutside(p, t) {    // ambient dust, kept out of the box so it never looks like gas
+      placeDust(p, t);
+      const { bx, by, bw, bh } = this;
+      if (p.tx > bx - 12 && p.tx < bx + bw + 12 && p.ty > by - 12 && p.ty < by + bh + 12) {
+        p.ty = by + bh + 26 + p.s3 * Math.max(10, stage.y + stage.h - (by + bh + 30));
+      }
+    },
+    place(p, t) {
+      const u = (p.ri + 0.5) / p.rn;
+      const { bx, by, bw, bh } = this;
+      const s = bw;                                                          // pixels per box unit
+      switch (p.role) {
+        case 'box': {           // the container's outline, walked around its perimeter
+          const P = 2 * (bw + bh); let d = u * P;
+          if (d < bw) { p.tx = bx + d; p.ty = by; p.ta = 0; }
+          else if ((d -= bw) < bh) { p.tx = bx + bw; p.ty = by + d; p.ta = Math.PI / 2; }
+          else if ((d -= bh) < bw) { p.tx = bx + bw - d; p.ty = by + bh; p.ta = 0; }
+          else { d -= bw; p.tx = bx; p.ty = by + bh - d; p.ta = Math.PI / 2; }
+          p.tw = 0.85; p.tg = 0; p.k = 160; break;
+        }
+        case 'wall': {          // the partition, which lifts out when removed
+          const off = (p.s1 - 0.5) * 3;
+          p.tx = bx + bw / 2 + off; p.ty = by + u * bh - this.lift * bh * 1.08;
+          p.ta = Math.PI / 2; p.tw = 0.9 * (1 - this.lift); p.tg = 0; p.k = 220; break;
+        }
+        case 'mid': {           // small marks showing where "halfway" is, after the wall has gone
+          const top = u < 0.5, w = top ? u / 0.5 : (u - 0.5) / 0.5;
+          p.tx = bx + bw / 2; p.ty = top ? by - 16 + w * 10 : by + bh + 6 + w * 10;
+          p.ta = Math.PI / 2; p.tw = 0.5; p.tg = 0; p.k = 160; break;
+        }
+        case 'gas': {
+          const i = p.ri;
+          if (i >= this.mn) { this.placeOutside(p, t); break; }
+          p.tx = bx + this.X[i] * s; p.ty = by + this.Y[i] * s;
+          p.ta = Math.atan2(this.VY[i], this.VX[i]);
+          const v2 = this.VX[i] ** 2 + this.VY[i] ** 2;
+          p.tw = 0.92; p.tg = Math.min(1, v2 / (6 * this.sigma * this.sigma)) * 0.95;
+          p.k = 700; break;
+        }
+        default: this.placeOutside(p, t);
+      }
+    },
+    phase() {
+      if (this.wallUp) return 0;
+      const s = this.c.spread;
+      return s < 0.5 ? 1 : s < 0.97 ? 2 : 3;
+    },
+    seek(i) {   // replay from the start, fast-forwarding to the requested stage
+      this.reset();
+      if (i === 0) return;
+      this.removeWall(); this.lift = 1;
+      const goal = [0, 0.08, 0.75, 0.985][i];
+      for (let k = 0; k < 3600 && this.counts().spread < goal; k++) this.step(1 / 60);
+    },
+    readouts() {
+      const { L, R, spread, lnW } = this.c;
+      const n = this.mn;
+      const chance = n <= 13 ? `1 in ${(2 ** n).toLocaleString('en')}` : `1 in 10${sup(Math.round(n * Math.log10(2)))}`;
+      const log10W = lnW / Math.LN10;
+      const W = log10W < 6 ? Math.round(Math.exp(lnW)).toLocaleString('en') : `about 10${sup(Math.round(log10W))}`;
+      return {
+        spread: `${Math.round(spread * 100)}%`,
+        split: `${L} : ${R}`,
+        chance,
+        live: `Right now ${W} ${W === '1' ? 'arrangement gives' : 'arrangements give'} this ${L} : ${R} split. With all ${n} on the left there is exactly 1, so S = k ln 1 = 0.`,
+        kf: spread, pf: 1 - spread,
+      };
+    },
+  };
+
+  const CONCEPTS = [pendulum, orbit, wave, spring, projectile, entropy];
 
   // ================================================================ morphing between concepts
   let current = home;
@@ -1135,15 +1296,19 @@
     current.frame(T);
 
     // --- simulate particles
+    // A stiff spring with a big time step overshoots more every frame until it blows up.
+    // Cap stiffness so the damping per step (2√k·dt) stays below ~1.2: always stable, even at low frame rates.
+    const kSafe = (0.6 / dt) ** 2;
     for (const p of P) {
       current.place(p, T);
       const age = T - p.born - p.delay;
       const e = clamp(age / 1.1, 0, 1);
-      const k = lerp(4, p.k, e * e * (3 - 2 * e));
+      const k = Math.min(kSafe, lerp(4, p.k, e * e * (3 - 2 * e)));
       const c = 2 * Math.sqrt(k);                     // critical damping: no wobble once settled
       p.vx += ((p.tx - p.x) * k - p.vx * c) * dt;
       p.vy += ((p.ty - p.y) * k - p.vy * c) * dt;
       p.x += p.vx * dt; p.y += p.vy * dt;
+      if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) { p.x = p.tx; p.y = p.ty; p.vx = p.vy = 0; }   // never lose a particle
       p.g += (p.tg - p.g) * Math.min(1, dt * 9);
       p.a += (p.tw - p.a) * Math.min(1, dt * 3.5);
     }
