@@ -51,6 +51,105 @@
     h.fillRect(0, 0, 64, 64);
   }
 
+  // ---------------------------------------------------------------- Space theme: asteroid atlas
+  // Every rock shape is pre-drawn at ROCK_ROT rotations, with the light fixed top-left (a distant sun),
+  // so a tumbling asteroid just picks a different frame: no rotation or shading work per particle.
+  // Row layout: shape s uses row 2s (cold rock) and row 2s+1 (the same rock glowing with energy).
+  const ROCK_SHAPES = 10, ROCK_ROT = 24, ROCK_PX = 32;
+  const rocks = document.createElement('canvas');
+  rocks.width = ROCK_ROT * ROCK_PX;
+  rocks.height = ROCK_SHAPES * 2 * ROCK_PX;
+  {
+    const r = rocks.getContext('2d');
+    const R = ROCK_PX * 0.4;
+    const palettes = [
+      ['#d2c9bc', '#80776c', '#25211d'],   // cold: sunlit dust, rock, shadow
+      ['#fff4d2', '#f2a240', '#6a280a'],   // hot: same rock glowing with motion energy
+    ];
+    for (let s = 0; s < ROCK_SHAPES; s++) {
+      const n = 7 + (s % 4);
+      const elong = rand(0.66, 1);                       // some are potato-shaped
+      const pts = Array.from({ length: n }, (_, i) => {
+        const a = (i / n) * TAU + rand(-0.25, 0.25);
+        const rr = R * rand(0.62, 1);
+        return [Math.cos(a) * rr, Math.sin(a) * rr * elong];
+      });
+      const craters = Array.from({ length: 2 + (s % 3) }, () => [rand(-0.45, 0.45) * R, rand(-0.4, 0.4) * R * elong, rand(0.12, 0.24) * R]);
+      for (let hot = 0; hot < 2; hot++) {
+        const [c0, c1, c2] = palettes[hot];
+        for (let f = 0; f < ROCK_ROT; f++) {
+          const rot = (f / ROCK_ROT) * TAU, cs = Math.cos(rot), sn = Math.sin(rot);
+          const ox = f * ROCK_PX + ROCK_PX / 2, oy = (s * 2 + hot) * ROCK_PX + ROCK_PX / 2;
+          const T2 = ([x, y]) => [ox + x * cs - y * sn, oy + x * sn + y * cs];
+          const q = pts.map(T2);
+          const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+          r.save();
+          r.beginPath();                                  // lumpy outline: curves through edge midpoints
+          let m = mid(q[n - 1], q[0]);
+          r.moveTo(m[0], m[1]);
+          for (let i = 0; i < n; i++) { m = mid(q[i], q[(i + 1) % n]); r.quadraticCurveTo(q[i][0], q[i][1], m[0], m[1]); }
+          r.closePath();
+          const g = r.createRadialGradient(ox - R * 0.45, oy - R * 0.45, 0, ox - R * 0.2, oy - R * 0.2, R * 1.45);
+          g.addColorStop(0, c0); g.addColorStop(0.45, c1); g.addColorStop(1, c2);
+          r.fillStyle = g;
+          r.fill();
+          r.clip();
+          for (const c of craters) {                     // craters: dark pit, lit lower-right rim
+            const [cx, cy] = T2(c);
+            r.fillStyle = hot ? 'rgba(90,30,0,.35)' : 'rgba(0,0,0,.32)';
+            r.beginPath(); r.arc(cx, cy, c[2], 0, TAU); r.fill();
+            r.fillStyle = hot ? 'rgba(255,230,170,.25)' : 'rgba(255,245,230,.13)';
+            r.beginPath(); r.arc(cx + c[2] * 0.35, cy + c[2] * 0.35, c[2] * 0.55, 0, TAU); r.fill();
+          }
+          r.restore();
+        }
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------- Space theme: star field (painted once per resize)
+  const sky = $('#sky');
+  const sctx = sky.getContext('2d');
+  function paintSky() {
+    sky.width = Math.round(W * DPR); sky.height = Math.round(H * DPR);
+    sctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    sctx.clearRect(0, 0, W, H);
+    const wash = (x, y, rad, color) => {
+      const g = sctx.createRadialGradient(x, y, 0, x, y, rad);
+      g.addColorStop(0, color); g.addColorStop(1, 'rgba(0,0,0,0)');
+      sctx.fillStyle = g; sctx.fillRect(0, 0, W, H);
+    };
+    wash(W * 0.8, H * 0.18, Math.max(W, H) * 0.5, 'rgba(70,82,150,.11)');   // faint cold nebula
+    wash(W * 0.12, H * 0.9, Math.max(W, H) * 0.42, 'rgba(130,72,52,.07)');  // faint warm dust
+    const tints = ['255,255,255', '205,218,255', '255,232,205'];
+    const count = Math.round((W * H) / 2100);
+    for (let i = 0; i < count; i++) {
+      const m = Math.random() ** 3;                      // most stars faint, a few bright
+      const x = Math.random() * W, y = Math.random() * H;
+      const rad = 0.3 + m * 1.15;
+      const tint = tints[(Math.random() * tints.length) | 0];
+      if (m > 0.55) {                                    // soft glow around the brightest
+        const g = sctx.createRadialGradient(x, y, 0, x, y, rad * 5);
+        g.addColorStop(0, `rgba(${tint},${0.22 * m})`); g.addColorStop(1, `rgba(${tint},0)`);
+        sctx.fillStyle = g; sctx.fillRect(x - rad * 5, y - rad * 5, rad * 10, rad * 10);
+      }
+      sctx.fillStyle = `rgba(${tint},${0.16 + m * 0.8})`;
+      sctx.beginPath(); sctx.arc(x, y, rad, 0, TAU); sctx.fill();
+    }
+  }
+
+  // ---------------------------------------------------------------- theme
+  let theme = document.body.dataset.theme === 'space' ? 'space' : 'silver';
+  const themeButtons = document.querySelectorAll('[data-theme-set]');
+  function setTheme(t) {
+    theme = t;
+    document.body.dataset.theme = t;
+    themeButtons.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.themeSet === t)));
+    try { localStorage.setItem('envisage-theme', t); } catch (e) { /* private mode: theme just won't persist */ }
+  }
+  themeButtons.forEach((b) => b.addEventListener('click', () => setTheme(b.dataset.themeSet)));
+  setTheme(theme);
+
   // ---------------------------------------------------------------- stage rect (where the visual lives)
   const stage = { x: 0, y: 0, w: 1, h: 1 };
   const stageGoal = { x: 0, y: 0, w: 1, h: 1 };
@@ -74,6 +173,7 @@
     canvas.width = Math.round(W * DPR);
     canvas.height = Math.round(H * DPR);
     computeStageGoal();
+    paintSky();   // cheap enough to always keep ready, so switching theme is instant
   }
 
   // ---------------------------------------------------------------- pointer
@@ -543,6 +643,7 @@
   let ui = null;
 
   function buildPanel(c) {
+    if (timeScale === 0) timeScale = 0.25;   // a pause belongs to one concept; a newly opened one starts playing
     const ctl = c.controls.map((d, i) => {
       if (d.type === 'range') {
         const v = c.params[d.key];
@@ -746,16 +847,62 @@
     ctx.clearRect(0, 0, W, H);
 
     // warm light thrown onto the background by the energy centre (like the reference's golden floor glow)
+    // On grey, 'screen' lightens toward warm white; on black, 'lighter' adds light like a real glow.
+    const space = theme === 'space';
     const gc = current.glowCenter;
     if (gc && gc.a > 0.01) {
-      ctx.globalCompositeOperation = 'screen';
+      ctx.globalCompositeOperation = space ? 'lighter' : 'screen';
       const g = ctx.createRadialGradient(gc.x, gc.y, 0, gc.x, gc.y, gc.r);
-      g.addColorStop(0, `rgba(255,190,100,${0.42 * gc.a})`);
-      g.addColorStop(1, 'rgba(255,190,100,0)');
+      g.addColorStop(0, space ? `rgba(255,150,60,${0.32 * gc.a})` : `rgba(255,190,100,${0.42 * gc.a})`);
+      g.addColorStop(1, 'rgba(255,170,80,0)');
       ctx.fillStyle = g;
       ctx.fillRect(gc.x - gc.r, gc.y - gc.r, gc.r * 2, gc.r * 2);
     }
 
+    if (space) drawAsteroids(); else drawDashes();
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
+  }
+
+  // Space theme: tumbling rocks, motion streaks while flying, embers when carrying energy
+  function drawAsteroids() {
+    // streaks behind fast rocks (mostly visible during the burst), one batched stroke
+    ctx.globalCompositeOperation = 'lighter';
+    const streaks = new Path2D();
+    let ns = 0;
+    for (const p of P) {
+      if (p.a < 0.03) continue;
+      if (p.vx * p.vx + p.vy * p.vy > 140 * 140) { streaks.moveTo(p.x, p.y); streaks.lineTo(p.x - p.vx * 0.035, p.y - p.vy * 0.035); ns++; }
+      if (p.g > 0.05) {
+        const s = 10 + 30 * p.g;
+        ctx.globalAlpha = Math.min(1, p.g * p.a * 0.45);
+        ctx.drawImage(halo, p.x - s / 2, p.y - s / 2, s, s);
+      }
+    }
+    if (ns) {
+      ctx.globalAlpha = 0.22; ctx.strokeStyle = 'rgb(214,204,188)'; ctx.lineWidth = 1; ctx.lineCap = 'round';
+      ctx.stroke(streaks);
+    }
+
+    ctx.globalCompositeOperation = 'source-over';
+    for (const p of P) {
+      if (p.a < 0.03) continue;
+      const size = 2.6 + (p.len - 1.6) * 1.5 + (p.thick ? 3.4 : 0);              // about 3–11 px across
+      const spin = p.s3 * TAU + T * (p.s1 - 0.5) * 1.6;                           // each rock tumbles at its own rate
+      const f = Math.floor((((spin % TAU) + TAU) % TAU) / TAU * ROCK_ROT) % ROCK_ROT;
+      const row = ((p.s2 * ROCK_SHAPES) | 0) * 2;
+      const dx = p.x - size / 2, dy = p.y - size / 2;
+      ctx.globalAlpha = p.a;
+      ctx.drawImage(rocks, f * ROCK_PX, row * ROCK_PX, ROCK_PX, ROCK_PX, dx, dy, size, size);
+      if (p.g > 0.08) {                                                            // fade in the glowing version
+        ctx.globalAlpha = p.a * Math.min(1, p.g * 1.3);
+        ctx.drawImage(rocks, f * ROCK_PX, (row + 1) * ROCK_PX, ROCK_PX, ROCK_PX, dx, dy, size, size);
+      }
+    }
+  }
+
+  // Silver theme: graphite pencil dashes
+  function drawDashes() {
     // graphite dashes, batched by opacity and thickness: 10 strokes instead of 1600
     for (const pair of paths) { pair[0] = new Path2D(); pair[1] = new Path2D(); }
     const hot = new Path2D();
@@ -795,7 +942,6 @@
       ctx.lineWidth = 2;
       ctx.stroke(hot);
     }
-    ctx.globalAlpha = 1;
   }
 
   // ================================================================ start
