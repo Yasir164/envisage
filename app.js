@@ -1286,7 +1286,205 @@
     },
   };
 
-  const CONCEPTS = [pendulum, orbit, wave, spring, projectile, entropy, equilibrium];
+  // ---------------------------------------------------------------- cell division (mitosis)
+  // A timeline rather than a simulation: one division takes MITO_PERIOD seconds, then the camera
+  // follows the left daughter, which becomes the next parent. Everything is placed in "cell units"
+  // (parent radius = 1) and mapped to the screen through that camera, so the loop never jumps.
+  const CHROMO_MAX = 6;
+  const MITO_PERIOD = 8;                                  // seconds per division at 1×
+  const RD = 0.64;                                        // a daughter's radius, as a share of the parent's
+  const NUC = 0.4;                                        // nucleus radius
+  const within = (x, a, b) => clamp((x - a) / (b - a), 0, 1);
+  const smoothstep = (x) => x * x * (3 - 2 * x);
+  const ease = (x, a, b) => smoothstep(within(x, a, b));
+  const turn = (from, to, f) => from + (((((to - from) % TAU) + 3 * Math.PI) % TAU) - Math.PI) * f;   // the short way round
+  // The parent's outline splits at top and bottom: its left half becomes the whole outline of the left
+  // daughter. d is where angle a lands on its daughter's circle.
+  function splitAngle(a) {
+    const left = Math.cos(a) < 0;
+    return [left, left ? Math.PI + 2 * (a - Math.PI) : 2 * (a > Math.PI ? a - TAU : a)];
+  }
+
+  const mitosis = {
+    id: 'mitosis',
+    name: 'Cell division',
+    aliases: ['cell division', 'mitosis', 'cell', 'cell cycle', 'chromosome', 'dna', 'biology', 'division', 'cytokinesis', 'spindle', 'cell growth'],
+    lede: 'How one cell becomes two. The cell copies its chromosomes, then shares them out so that each new cell gets exactly one full set.',
+    formula: '1 cell → 2 cells',
+    roles: [['membrane', 0.17], ['envelope', 0.07], ['chromatid', 0.3], ['pole', 0.04], ['fibre', 0.14], ['cyto', 0.12], ['dust', 0.16]],
+    params: { c: 4, check: 1 },
+    steps: [
+      { title: 'Copy and coil', body: 'The cell has copied its DNA. Each chromosome coils up tight, and its two identical copies stay joined at the middle in an X. The wall around the nucleus breaks down.' },
+      { title: 'Line up', body: 'Fibres grow out from both ends of the cell, hook onto each chromosome at its middle, and tug it into a line across the centre.' },
+      { title: 'Pull apart', body: 'The copies let go of each other and are dragged to opposite ends, so each side gets one of every chromosome.' },
+      { title: 'Split in two', body: 'The cell pinches in the middle and a new nucleus forms on each side. Two cells, each with the full set.' },
+    ],
+    readoutDefs: [['stage', 'Stage'], ['count', 'Chromosomes'], ['cells', 'Cells from one']],
+    controls: [
+      { type: 'range', key: 'c', label: 'Chromosomes', min: 2, max: CHROMO_MAX, step: 1, fmt: (v) => `${v}` },
+      { type: 'seg', key: 'check', label: 'Checkpoint', options: [['On', 1], ['Off', 0]] },
+      { type: 'action', label: 'Start a new cell', run: () => { mitosis.ph = 0; } },
+    ],
+    note: 'Real cells pause with the chromosomes lined up until every one is hooked from both ends. Turn that checkpoint off to see the mistake it prevents: both copies of one chromosome end up on the same side.',
+    hint: 'Each X is one chromosome: two identical copies joined at the middle.',
+
+    init() {
+      this.ph = 0; this.divisions = 0; this.prevBad = false; this.wrapped = false; this.snap = false;
+      this.tl = {};
+      this.pole = [[0, 0], [0, 0]];
+      this.cenX = new Float64Array(CHROMO_MAX * 2); this.cenY = new Float64Array(CHROMO_MAX * 2);   // per chromatid
+      this.side = new Float64Array(CHROMO_MAX * 2);                                                 // −1 goes left
+      this.armX = new Float64Array(CHROMO_MAX * 4); this.armY = new Float64Array(CHROMO_MAX * 4);
+    },
+    update(dt) {
+      const before = this.ph;
+      this.ph += dt / MITO_PERIOD;
+      if (before < 0.84 && this.ph >= 0.84) this.divisions++;
+      if (this.ph >= 1) { this.ph -= 1; this.prevBad = !this.params.check; this.wrapped = true; }
+    },
+    chromatin(k, s, u, t) {   // a loose chromosome thread in the parent's nucleus; copy s lies alongside copy 0
+      const b = k * 2.39996 + 1.1, c = 0.16 + 0.04 * ((k * 0.37) % 1);
+      return [
+        Math.cos(b) * c + 0.1 * Math.sin(u * 9.1 + k * 1.3) + 0.05 * Math.sin(u * 23 + k * 2.2) + s * 0.025 + 0.006 * Math.sin(t * 1.1 + u * 30 + k),
+        Math.sin(b) * c + 0.1 * Math.cos(u * 7.3 + k * 2.1) + 0.05 * Math.cos(u * 19 + k * 0.7) + s * 0.02 + 0.006 * Math.cos(t * 0.9 + u * 26 + k),
+      ];
+    },
+    frame() {
+      const f = this.ph, C = this.params.c, tl = this.tl;
+      this.R = Math.min(stage.w * 0.32, stage.h * 0.4);
+      this.cx = stage.x + stage.w / 2; this.cy = stage.y + stage.h / 2;
+      this.snap = this.wrapped; this.wrapped = false;
+      Object.assign(tl, {
+        cond: ease(f, 0.10, 0.24), dis: ease(f, 0.12, 0.22), sep: ease(f, 0.10, 0.28), grow: ease(f, 0.20, 0.32),
+        line: ease(f, 0.30, 0.42), pull: ease(f, 0.50, 0.66), elong: ease(f, 0.50, 0.70), pinch: ease(f, 0.64, 0.84),
+        reform: ease(f, 0.70, 0.84), decon: ease(f, 0.72, 0.88), fade: ease(f, 0.66, 0.76), home: ease(f, 0.70, 0.86),
+        slide: ease(f, 0.12, 0.40), zoom: ease(f, 0.88, 1), fill: ease(f, 0, 0.05), copy: ease(f, 0, 0.09),
+        D: RD * (1 + 0.12 * ease(f, 0.80, 0.88)),
+        tug: 0.95 * Math.sin(Math.PI * within(f, 0.50, 0.66)),
+      });
+      tl.move = 0.45 * Math.sin(Math.PI * within(f, 0.30, 0.42)) + tl.tug;   // gold while chromosomes are hauled
+      tl.ex = 1 + 0.22 * tl.elong; tl.ey = 1 - 0.1 * tl.elong;
+      this.z = lerp(1, 1 / RD, tl.zoom); this.vx = lerp(0, -RD * 1.12, tl.zoom);
+
+      for (const side of [-1, 1]) {   // centrosomes: start together above the nucleus, then travel to opposite ends
+        const ang = lerp(-Math.PI / 2, side < 0 ? -Math.PI : 0, tl.sep), rad = lerp(0.55, 0.8, tl.sep);
+        const mx = (Math.cos(ang) * rad + side * 0.05 * (1 - tl.sep)) * tl.ex, my = Math.sin(ang) * rad;
+        const dx = side * (tl.D + 0.05 * RD), dy = -0.55 * RD;              // the same spot inside a daughter
+        this.pole[side < 0 ? 0 : 1] = [lerp(mx, dx, tl.home), lerp(my, dy, tl.home)];
+      }
+
+      const bad = !this.params.check, spread = Math.min(1.2, 0.28 * C);
+      for (let k = 0; k < C; k++) {
+        const beta = k * 2.39996 + 0.5, rr = 0.16 + 0.12 * ((k * 0.618) % 1);
+        const yk = ((k + 0.5) / C - 0.5) * spread;                           // its place on the middle line
+        const cx = lerp(Math.cos(beta) * rr, 0, tl.line), cy = lerp(Math.sin(beta) * rr, yk, tl.line);
+        const ang = turn(k * 1.9 + 0.3, Math.PI / 2, tl.line);
+        const Ax = Math.cos(ang), Ay = Math.sin(ang), Px = Math.sin(ang), Py = -Math.cos(ang);
+        for (let s = 0; s < 2; s++) {
+          const q = k * 2 + s, sgn = s ? 1 : -1;
+          const sd = bad && k === 0 ? -1 : sgn;                              // without the checkpoint, both copies go left
+          this.side[q] = sd;
+          this.cenX[q] = lerp(cx + sgn * Px * 0.015, sd * 0.74 * tl.ex, tl.pull);
+          this.cenY[q] = lerp(cy + sgn * Py * 0.015, yk * 0.4, tl.pull);
+          for (let o = 0; o < 2; o++) {                                      // the two arms: an X, then a V trailing behind
+            const sig = o ? 1 : -1;
+            const dx = lerp(sig * Ax + sgn * Px * 0.28, -sd * 0.75, tl.pull), dy = lerp(sig * Ay + sgn * Py * 0.28, sig * 0.66, tl.pull);
+            const l = Math.hypot(dx, dy) || 1;
+            this.armX[q * 2 + o] = dx / l; this.armY[q * 2 + o] = dy / l;
+          }
+        }
+      }
+      this.glowCenter = { x: this.cx - this.vx * this.R * this.z, y: this.cy, r: this.R * 1.6, a: tl.move * 0.5 };
+    },
+    put(p, x, y) {            // cell units → screen, through the camera
+      p.tx = this.cx + (x - this.vx) * this.R * this.z;
+      p.ty = this.cy + y * this.R * this.z;
+      if (this.snap && p.a < 0.2) { p.x = p.tx; p.y = p.ty; p.vx = p.vy = 0; }   // hidden ones reappear in place
+    },
+    placeCyto(p, t) {
+      const tl = this.tl, r = 0.9 * Math.sqrt(p.s1), a = p.s2 * TAU;
+      const [left, d] = splitAngle(a), th = turn(d, a, tl.slide), cd = left ? -tl.D : tl.D;
+      const jx = 0.02 * Math.sin(t * 0.6 + p.s3 * 40), jy = 0.02 * Math.cos(t * 0.5 + p.s1 * 40);
+      this.put(p, lerp(r * Math.cos(th) * tl.ex + jx, cd + RD * (r * Math.cos(d) + jx), tl.pinch),
+        lerp(r * Math.sin(th) * tl.ey + jy, RD * (r * Math.sin(d) + jy), tl.pinch));
+      p.ta = p.s3 * TAU; p.tw = left ? 0.16 : 0.16 * (1 - tl.zoom) * tl.fill; p.tg = 0; p.k = 30;
+    },
+    place(p, t) {
+      const tl = this.tl, u = (p.ri + 0.5) / p.rn, C = this.params.c;
+      switch (p.role) {
+        case 'membrane': {
+          const a = u * TAU, [left, d] = splitAngle(a);
+          const th = turn(left ? d : d + TAU / p.rn, a, tl.slide);          // between divisions, each half's dashes interleave
+          const cd = left ? -tl.D : tl.D;
+          const jit = 1 + (p.s1 - 0.5) * 0.025;
+          this.put(p, lerp(Math.cos(th) * tl.ex, cd + RD * Math.cos(d), tl.pinch) * jit, lerp(Math.sin(th) * tl.ey, RD * Math.sin(d), tl.pinch) * jit);
+          p.ta = Math.atan2(lerp(Math.cos(th) * tl.ey, Math.cos(d), tl.pinch), lerp(-Math.sin(th) * tl.ex, -Math.sin(d), tl.pinch));
+          p.tw = left ? 0.85 : 0.85 * (1 - tl.zoom) * tl.fill; p.tg = 0; p.k = 200; break;
+        }
+        case 'envelope': {      // the nucleus wall: breaks up, then re-forms around each new set
+          const half = Math.ceil(p.rn / 2), j = p.ri >> 1, odd = p.ri & 1;
+          const tm = ((j + odd * 0.5) / half) * TAU, td = (j / half) * TAU, sd = odd ? 1 : -1;
+          const rm = NUC * (1 + 0.3 * tl.dis) + (p.s1 - 0.5) * 0.12 * tl.dis;
+          this.put(p, lerp(Math.cos(tm) * rm, sd * tl.D + RD * NUC * Math.cos(td), tl.reform), lerp(Math.sin(tm) * rm, RD * NUC * Math.sin(td), tl.reform));
+          p.ta = (tl.reform < 0.5 ? tm : td) + Math.PI / 2;
+          p.tw = 0.62 * Math.max(1 - tl.dis, tl.reform) * (odd ? (1 - tl.zoom) * tl.fill : 1); p.tg = 0; p.k = 160; break;
+        }
+        case 'chromatid': {
+          const per = Math.floor(p.rn / (CHROMO_MAX * 2)), q = Math.floor(p.ri / per);
+          if (q >= C * 2) { this.placeCyto(p, t); break; }
+          const k = q >> 1, s = q & 1, uc = ((p.ri % per) + 0.5) / per, o = uc < 0.5 ? 0 : 1, w = Math.abs(uc - 0.5) * 2;
+          const L = 0.14 - 0.01 * k;                                         // chromosomes come in different sizes
+          const ax = this.armX[q * 2 + o], ay = this.armY[q * 2 + o];
+          const [hx, hy] = this.chromatin(k, s, uc, t);
+          let x = lerp(hx, this.cenX[q] + w * L * ax, tl.cond), y = lerp(hy, this.cenY[q] + w * L * ay, tl.cond);
+          const sd = this.side[q];
+          x = lerp(x, sd * tl.D + RD * hx, tl.decon); y = lerp(y, RD * hy, tl.decon);   // unwinds inside its new nucleus
+          this.put(p, x, y);
+          const [hx2, hy2] = this.chromatin(k, s, uc + 0.02, t);
+          p.ta = tl.cond > 0.5 && tl.decon < 0.5 ? Math.atan2(ay, ax) : Math.atan2(hy2 - hy, hx2 - hx);
+          const wasRight = s === 1 && !(this.prevBad && k === 0);             // this copy is the one made just now
+          p.tw = 0.92 * (wasRight ? tl.copy : 1) * (sd > 0 ? 1 - tl.zoom : 1);
+          p.tg = tl.move * 0.95; p.k = 260; break;
+        }
+        case 'pole': {          // centrosomes: little stars of radiating dashes
+          const i = p.ri & 1, half = Math.ceil(p.rn / 2), a = ((p.ri >> 1) / half) * TAU + t * 0.2, r = 0.02 + 0.05 * p.s1;
+          this.put(p, this.pole[i][0] + Math.cos(a) * r, this.pole[i][1] + Math.sin(a) * r);
+          p.ta = a; p.tw = 0.75 * (i ? (1 - tl.zoom) * tl.fill : 1); p.tg = tl.move * 0.3; p.k = 220; break;
+        }
+        case 'fibre': {         // spindle fibres: from a centrosome to the middle of one chromatid
+          const per = Math.floor(p.rn / (CHROMO_MAX * 2)), q = Math.floor(p.ri / per);
+          if (q >= C * 2) { this.placeCyto(p, t); break; }
+          const [px, py] = this.pole[this.side[q] < 0 ? 0 : 1], ex = this.cenX[q], ey = this.cenY[q];
+          const f = (((p.ri % per) + 0.5) / per) * tl.grow;
+          this.put(p, lerp(px, ex, f), lerp(py, ey, f));
+          p.ta = Math.atan2(ey - py, ex - px); p.tw = 0.34 * tl.grow * (1 - tl.fade); p.tg = tl.tug * 0.35; p.k = 200; break;
+        }
+        case 'cyto': this.placeCyto(p, t); break;
+        default: placeDust(p, t);
+      }
+    },
+    phase() { const f = this.ph; return f < 0.30 ? 0 : f < 0.50 ? 1 : f < 0.66 ? 2 : 3; },
+    seek(i) { this.ph = [0.24, 0.44, 0.6, 0.8][i]; },
+    readouts() {
+      const f = this.ph, C = this.params.c, bad = !this.params.check, d = this.divisions;
+      const name = f < 0.1 ? 'Interphase' : f < 0.3 ? 'Prophase' : f < 0.5 ? 'Metaphase' : f < 0.66 ? 'Anaphase' : 'Telophase';
+      const count = f < 0.1 ? `${C}, copying` : f < 0.5 ? `${C}, copied` : bad ? `${C + 1} + ${C - 1}` : `${C} + ${C}`;
+      const live = f < 0.1 ? `Before dividing, the cell copies its DNA: all ${C} chromosomes, still loose threads inside the nucleus.`
+        : f < 0.3 ? 'Each chromosome coils up tight. Its two identical copies stay joined at the middle, which makes the X shape.'
+          : f < 0.5 ? (bad ? 'The checkpoint is off, so the cell moves on without checking that every chromosome is hooked from both ends.'
+            : `Fibres from both ends hook every chromosome and tug it to the middle. The cell waits until all ${C} are attached.`)
+            : f < 0.66 ? (bad ? 'One chromosome was hooked from the left only, so both of its copies are dragged left.'
+              : 'The copies split and are dragged to opposite ends, one of each to each side.')
+              : bad ? `The new cells get ${C + 1} and ${C - 1} chromosomes. Cells with the wrong number often die or misbehave; this kind of error is common in cancer cells.`
+                : `The cell pinches in two. Each new cell gets the same ${C} chromosomes the parent had.`;
+      return {
+        stage: name, count, live,
+        cells: d <= 30 ? (2 ** d).toLocaleString('en') : `about 10${sup(Math.round(d * Math.log10(2)))}`,
+      };
+    },
+  };
+
+  const CONCEPTS = [pendulum, orbit, wave, spring, projectile, entropy, equilibrium, mitosis];
 
   // ================================================================ morphing between concepts
   let current = home;
