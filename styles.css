@@ -197,6 +197,8 @@ body:not([data-view="home"]) .home-title { opacity: 0; transform: translateY(-14
 /* Chromium can run an SVG filter as a backdrop filter: real refraction at the rim */
 .lg-refract .panel-glass { backdrop-filter: url(#lg-refract); }
 body:not([data-view="concept"]) .panel-glass { opacity: 0; transform: translateX(36px) scale(.98); pointer-events: none; transition-delay: 0s; }
+/* .ui switches clicks back on for the panel and its buttons, so the hidden slab must switch them off all the way down */
+body:not([data-view="concept"]) .panel-glass * { pointer-events: none; }
 
 .panel-glass::before,
 .panel-glass::after { content: ""; position: absolute; inset: 0; z-index: 2; pointer-events: none; border-radius: inherit; }
