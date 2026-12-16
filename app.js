@@ -1,0 +1,786 @@
+/* Envisage: concepts drawn by a swarm of particles.
+ *
+ * Every particle has a "role" (part of a pendulum rod, part of the bob, dust...).
+ * Each frame the active concept says where each role should be (a target),
+ * and every particle chases its target on a critically damped spring.
+ * Switching concepts just reassigns roles, so the swarm "transforms" by itself.
+ */
+(() => {
+  'use strict';
+
+  const TAU = Math.PI * 2;
+  const DEG = Math.PI / 180;
+  const $ = (s) => document.querySelector(s);
+  const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const rand = (a, b) => a + Math.random() * (b - a);
+  const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  const canvas = $('#stage');
+  const ctx = canvas.getContext('2d');
+  let W = 0, H = 0, DPR = 1;
+
+  // ---------------------------------------------------------------- particles
+  const N = innerWidth < 700 ? 950 : 1600;
+  const P = [];
+  for (let i = 0; i < N; i++) {
+    P.push({
+      x: rand(0, innerWidth), y: rand(0, innerHeight), vx: 0, vy: 0,
+      tx: 0, ty: 0, ta: 0,     // target position and resting dash angle
+      tg: 0, g: 0,             // target glow and current glow (gold = energy of motion)
+      tw: 0, a: 0,             // target opacity and current opacity
+      k: 120,                  // spring stiffness for the role
+      thick: Math.random() < 0.28,
+      len: rand(1.6, 5.2),
+      s1: Math.random(), s2: Math.random(), s3: Math.random(),
+      role: '', ri: 0, rn: 1, born: 0, delay: 0,
+    });
+  }
+
+  // Soft gold halo, pre-rendered once and stamped with drawImage (much cheaper than gradients per particle)
+  const halo = document.createElement('canvas');
+  halo.width = halo.height = 64;
+  {
+    const h = halo.getContext('2d');
+    const g = h.createRadialGradient(32, 32, 0, 32, 32, 32);
+    g.addColorStop(0, 'rgba(255,240,205,1)');
+    g.addColorStop(0.22, 'rgba(255,196,110,.8)');
+    g.addColorStop(0.55, 'rgba(235,150,50,.22)');
+    g.addColorStop(1, 'rgba(235,150,50,0)');
+    h.fillStyle = g;
+    h.fillRect(0, 0, 64, 64);
+  }
+
+  // ---------------------------------------------------------------- stage rect (where the visual lives)
+  const stage = { x: 0, y: 0, w: 1, h: 1 };
+  const stageGoal = { x: 0, y: 0, w: 1, h: 1 };
+  const narrow = () => W <= 860;
+
+  function computeStageGoal() {
+    if (view === 'concept') {
+      if (narrow()) Object.assign(stageGoal, { x: 0, y: 56, w: W, h: H * 0.54 - 56 - 40 });
+      else {
+        const panelW = clamp(W * 0.36, 340, 460) + 24;
+        Object.assign(stageGoal, { x: 24, y: 72, w: W - panelW - 48, h: H - 72 - 70 });
+      }
+    } else {
+      Object.assign(stageGoal, { x: 0, y: 0, w: W, h: H });
+    }
+  }
+
+  function resize() {
+    DPR = Math.min(devicePixelRatio || 1, 2);
+    W = innerWidth; H = innerHeight;
+    canvas.width = Math.round(W * DPR);
+    canvas.height = Math.round(H * DPR);
+    computeStageGoal();
+  }
+
+  // ---------------------------------------------------------------- pointer
+  const pointer = { x: -1e4, y: -1e4, down: false };
+
+  // ================================================================ CONCEPTS
+  // Each concept: roles (share of particles), init(), update(dt), frame(t), place(p, t),
+  // and, for real concepts, panel content plus phase()/readouts() for the live UI.
+
+  // ---------------------------------------------------------------- home: the orb cluster
+  const home = {
+    id: 'home',
+    roles: [['shell', 0.84], ['core', 0.16]],
+    init() { this.squeeze = this.squeeze ?? 0.4; this.inhaling = false; this.spin = this.spin ?? 0; },
+    update(dt) {
+      const goal = this.inhaling ? 0.45 : 1;
+      this.squeeze = lerp(this.squeeze, goal, 1 - Math.exp(-dt * (this.inhaling ? 7 : 2.2)));
+      this.spin += dt * (reduceMotion ? 0.05 : 0.2) * (this.inhaling ? 5 : 1);
+    },
+    frame(t) {
+      this.cx = W / 2;
+      this.cy = H * 0.44;
+      this.R = Math.min(W, H) * 0.22 * this.squeeze * (1 + 0.018 * Math.sin(t * 1.25));
+      this.tilt = 0.42 + 0.06 * Math.sin(t * 0.3);
+      this.glowCenter = { x: this.cx, y: this.cy, r: this.R * 1.8, a: this.inhaling ? 0.9 : 0.42 };
+    },
+    place(p, t) {
+      const { cx, cy, R, tilt } = this;
+      const golden = 2.399963;
+      const i = p.ri, n = p.rn;
+      let r, spin, k = 90;
+      if (p.role === 'shell') { r = R * (0.93 + p.s1 * 0.12); spin = this.spin; }
+      else { r = R * 0.34 * Math.cbrt(p.s1); spin = -this.spin * 2.2; k = 140; }
+      // Fibonacci sphere: evenly spread points on a sphere
+      const y0 = 1 - 2 * (i + 0.5) / n;
+      const rr = Math.sqrt(1 - y0 * y0);
+      const phi = i * golden;
+      const x0 = Math.cos(phi) * rr, z0 = Math.sin(phi) * rr;
+      // rotate around Y (spin), then tilt around X
+      const cs = Math.cos(spin), sn = Math.sin(spin);
+      const x1 = x0 * cs - z0 * sn, z1 = x0 * sn + z0 * cs;
+      const ct = Math.cos(tilt), st = Math.sin(tilt);
+      const y2 = y0 * ct - z1 * st, z2 = y0 * st + z1 * ct;
+      let X = cx + x1 * r, Y = cy + y2 * r;
+      const depth = (z2 + 1) / 2;          // 0 = back, 1 = front
+      // dash direction = direction the point travels as the sphere spins
+      p.ta = Math.atan2(-x1 * st, -z1);   // derivative of the projection w.r.t. spin
+      // gentle push away from the cursor
+      const dx = X - pointer.x, dy = Y - pointer.y, d = Math.hypot(dx, dy);
+      if (d < 120 && d > 0.01) { const f = (120 - d) * 0.55; X += dx / d * f; Y += dy / d * f; }
+      p.tx = X; p.ty = Y; p.k = k;
+      if (p.role === 'shell') { p.tw = 0.18 + 0.72 * depth; p.tg = 0; }
+      else {
+        p.tw = 0.9;
+        p.tg = (this.inhaling ? 1 : 0.55) * (0.55 + 0.45 * Math.sin(t * 2.3 + p.s2 * TAU));
+      }
+    },
+  };
+
+  // Shared helper: ambient dust that drifts slowly inside the stage
+  function placeDust(p, t) {
+    p.tx = stage.x + stage.w * (0.5 + 0.47 * Math.sin(p.s1 * 40 + t * 0.05 * (0.4 + p.s2)));
+    p.ty = stage.y + stage.h * (0.5 + 0.46 * Math.sin(p.s2 * 40 + t * 0.04 * (0.4 + p.s3)));
+    p.ta = p.s3 * TAU; p.tw = 0.1 + p.s3 * 0.1; p.tg = 0; p.k = 12;
+  }
+
+  // ---------------------------------------------------------------- pendulum
+  const pendulum = {
+    id: 'pendulum',
+    name: 'Pendulum',
+    aliases: ['pendulum', 'swing', 'clock', 'oscillation', 'harmonic motion', 'simple harmonic', 'gravity swing'],
+    lede: 'A weight hanging from a fixed point. Pull it aside, let go, and it swings back and forth, trading height for speed and back again.',
+    formula: '<i>T</i> = 2π√<span class="rad"><i>L</i> / <i>g</i></span>',
+    energyLabels: ['Height energy', 'Motion energy'],
+    roles: [['beam', 0.06], ['plumb', 0.04], ['arc', 0.13], ['rod', 0.11], ['bob', 0.2], ['trail', 0.16], ['dust', 0.3]],
+    params: { L: 2, g: 9.81, c: 0.03 },
+    steps: [
+      { title: 'Turning point', body: 'At the edge of the swing the bob stops for an instant. All of its energy is stored as height.' },
+      { title: 'Falling', body: 'Gravity pulls it back toward the centre. Height turns into speed.' },
+      { title: 'Lowest point', body: 'It moves fastest here and the energy is all motion. Nothing pulls it sideways, so it keeps going.' },
+      { title: 'Climbing', body: 'Momentum carries it up the other side. It slows as speed turns back into height, then the cycle repeats.' },
+    ],
+    readoutDefs: [['angle', 'Angle'], ['speed', 'Speed'], ['period', 'One swing']],
+    controls: [
+      { type: 'range', key: 'L', label: 'String length', min: 0.5, max: 3, step: 0.05, fmt: (v) => `${v.toFixed(2)} m` },
+      { type: 'seg', key: 'g', label: 'Gravity', options: [['Moon', 1.62], ['Mars', 3.71], ['Earth', 9.81], ['Jupiter', 24.79]] },
+      { type: 'range', key: 'c', label: 'Air resistance', min: 0, max: 0.6, step: 0.01, fmt: (v) => (v === 0 ? 'None' : v < 0.15 ? 'Light' : v < 0.35 ? 'Medium' : 'Heavy') },
+      { type: 'action', label: 'Release from 35°', run: () => pendulum.release() },
+    ],
+    note: 'The mass of the bob is missing from the formula. A heavy bob and a light one, on the same string, swing in step.',
+    hint: 'Drag the bob to choose where it starts.',
+    init() { this.th = 35 * DEG; this.w = 0; this.hist = []; this.dragging = false; },
+    release() { this.th = 35 * DEG; this.w = 0; this.hist.length = 0; },
+    deriv(th, w) { const { L, g, c } = this.params; return [w, -(g / L) * Math.sin(th) - c * w]; },
+    update(dt) {
+      if (this.dragging) return;
+      const h = dt / 4;                              // RK4, 4 substeps per frame
+      for (let s = 0; s < 4; s++) {
+        const [a1, b1] = this.deriv(this.th, this.w);
+        const [a2, b2] = this.deriv(this.th + a1 * h / 2, this.w + b1 * h / 2);
+        const [a3, b3] = this.deriv(this.th + a2 * h / 2, this.w + b2 * h / 2);
+        const [a4, b4] = this.deriv(this.th + a3 * h, this.w + b3 * h);
+        this.th += (a1 + 2 * a2 + 2 * a3 + a4) * h / 6;
+        this.w += (b1 + 2 * b2 + 2 * b3 + b4) * h / 6;
+      }
+    },
+    energy() {
+      const { L, g } = this.params;
+      const ke = 0.5 * (L * this.w) ** 2;
+      const pe = g * L * (1 - Math.cos(this.th));
+      const E = ke + pe;
+      return { ke, pe, E, kf: E > 1e-6 ? ke / E : 0 };
+    },
+    frame() {
+      const { L, g } = this.params;
+      const ppm = stage.h * 0.78 / 3;               // pixels per metre (3 m string fills the stage)
+      this.px = stage.x + stage.w * 0.5;
+      this.py = stage.y + stage.h * 0.07;
+      this.Lpx = L * ppm;
+      this.bx = this.px + Math.sin(this.th) * this.Lpx;
+      this.by = this.py + Math.cos(this.th) * this.Lpx;
+      this.rb = clamp(stage.h * 0.05, 14, 34);
+      const e = this.energy();
+      this.kf = e.kf;
+      this.amp = Math.acos(clamp(1 - e.E / (g * L), -1, 1));
+      this.hist.unshift([this.bx, this.by]);
+      if (this.hist.length > 34) this.hist.length = 34;
+      this.glowCenter = { x: this.bx, y: this.by, r: this.rb * 9, a: this.kf * 0.75 };
+    },
+    place(p, t) {
+      const u = (p.ri + 0.5) / p.rn;
+      const { px, py, bx, by, rb, Lpx } = this;
+      switch (p.role) {
+        case 'beam': {
+          const span = Math.min(stage.w * 0.26, 170);
+          p.tx = px - span + u * span * 2; p.ty = py - 2 + (p.s1 - 0.5) * 3;
+          p.ta = 0; p.tw = 0.85; p.tg = 0; p.k = 160; break;
+        }
+        case 'plumb': {          // dashed rest line straight down: where the pendulum wants to be
+          const len = Lpx + rb + 26;
+          p.tx = px; p.ty = py + 10 + u * len; p.ta = Math.PI / 2; p.tw = 0.28; p.tg = 0; p.k = 120; break;
+        }
+        case 'arc': {            // the path of the current swing
+          const a = lerp(-this.amp, this.amp, u);
+          p.tx = px + Math.sin(a) * Lpx; p.ty = py + Math.cos(a) * Lpx;
+          p.ta = -a; p.tw = this.amp > 0.02 ? 0.34 : 0; p.tg = 0; p.k = 90; break;
+        }
+        case 'rod': {
+          const ang = Math.atan2(by - py, bx - px);
+          const L2 = Math.max(0, Lpx - rb);
+          const off = (p.s1 - 0.5) * 2.4;
+          p.tx = px + Math.cos(ang) * u * L2 - Math.sin(ang) * off;
+          p.ty = py + Math.sin(ang) * u * L2 + Math.cos(ang) * off;
+          p.ta = ang; p.tw = 0.92; p.tg = 0; p.k = 420; break;
+        }
+        case 'bob': {            // a small spinning disc; it glows with kinetic energy
+          const r = rb * Math.sqrt(u);
+          const a = p.ri * 2.399963 + this.th * 1.5 + t * 0.4;
+          p.tx = bx + Math.cos(a) * r; p.ty = by + Math.sin(a) * r;
+          p.ta = a + Math.PI / 2; p.tw = 0.95;
+          p.tg = this.kf * (0.35 + 0.65 * (1 - r / rb)); p.k = 460; break;
+        }
+        case 'trail': {
+          const hs = this.hist;
+          const j = Math.min(hs.length - 1, Math.floor(u * hs.length));
+          const h = hs[Math.max(0, j)] || [bx, by];
+          const spread = rb * 0.7 * (1 - u * 0.5);
+          p.tx = h[0] + (p.s1 - 0.5) * spread; p.ty = h[1] + (p.s2 - 0.5) * spread;
+          p.ta = p.s3 * TAU; p.tw = 0.55 * (1 - u); p.tg = this.kf * 0.6 * (1 - u); p.k = 300; break;
+        }
+        default: placeDust(p, t);
+      }
+    },
+    phase() {
+      if (this.dragging || this.amp < 0.02) return -1;
+      const rel = Math.abs(this.th) / this.amp;
+      if (rel < 0.16) return 2;
+      if (rel > 0.9) return 0;
+      return this.th * this.w < 0 ? 1 : 3;
+    },
+    readouts() {
+      const { L, g } = this.params;
+      const T = TAU * Math.sqrt(L / g);
+      const e = this.energy();
+      return {
+        angle: `${Math.round(this.th / DEG)}°`,
+        speed: `${(L * Math.abs(this.w)).toFixed(2)} m/s`,
+        period: `${T.toFixed(2)} s`,
+        live: `With a ${L.toFixed(2)} m string and g = ${g} m/s², one full swing there and back takes ${T.toFixed(2)} s.`,
+        kf: e.E > 1e-6 ? e.kf : 0, pf: e.E > 1e-6 ? 1 - e.kf : 0,
+      };
+    },
+    hitTest(x, y) { return Math.hypot(x - this.bx, y - this.by) < this.rb + 26; },
+    drag(x, y) {
+      this.th = clamp(Math.atan2(x - this.px, y - this.py), -170 * DEG, 170 * DEG);
+      this.w = 0;
+    },
+  };
+
+  // ---------------------------------------------------------------- orbit
+  const orbit = {
+    id: 'orbit',
+    name: 'Orbit',
+    aliases: ['orbit', 'planet', 'kepler', 'ellipse', 'satellite', 'solar system', 'gravity', 'sun', 'moon orbit'],
+    lede: 'A planet is always falling toward its star, but it moves sideways fast enough that it keeps missing. That endless miss is an orbit.',
+    formula: '<i>T</i>² ∝ <i>a</i>³ / <i>M</i>',
+    energyLabels: null,
+    roles: [['star', 0.15], ['path', 0.19], ['radius', 0.07], ['sweep', 0.12], ['planet', 0.09], ['trail', 0.12], ['dust', 0.26]],
+    params: { e: 0.55, M: 1 },
+    steps: [
+      { title: 'Closest pass', body: 'Gravity is strongest here and the planet moves fastest. It is going too fast to fall in, so it swings around.' },
+      { title: 'Climbing away', body: 'As it moves out, the star pulls back on it. Speed turns into distance.' },
+      { title: 'Farthest point', body: 'The slowest part of the orbit. The star’s pull wins and the planet starts to fall back.' },
+      { title: 'Falling back in', body: 'It speeds up as it falls toward the star, whips around, and the cycle repeats.' },
+    ],
+    readoutDefs: [['dist', 'Distance'], ['speed', 'Speed'], ['period', 'One orbit']],
+    controls: [
+      { type: 'range', key: 'e', label: 'Orbit shape', min: 0, max: 0.85, step: 0.01, fmt: (v) => (v < 0.05 ? 'Round' : v < 0.35 ? 'Slightly stretched' : v < 0.65 ? 'Stretched' : 'Very stretched') },
+      { type: 'range', key: 'M', label: 'Star mass', min: 0.4, max: 3, step: 0.05, fmt: (v) => `${v.toFixed(2)} × Sun` },
+    ],
+    note: 'Kepler’s second law: the faint wedge is the area the planet sweeps in one twelfth of an orbit. Near the star it is short and wide, far away long and thin, but its area never changes.',
+    hint: 'Change the orbit shape to see the speed change.',
+    init() { this.Mn = 0; this.hist = []; },
+    simPeriod() { return 7 * Math.sqrt(1 / this.params.M); },
+    update(dt) { this.Mn = (this.Mn + dt * TAU / this.simPeriod()) % TAU; },
+    solve(Mn) {
+      const e = this.params.e;
+      let E = Mn;
+      for (let i = 0; i < 7; i++) E -= (E - e * Math.sin(E) - Mn) / (1 - e * Math.cos(E));
+      return E;
+    },
+    pos(E) { return [this.sx + this.a * (Math.cos(E) - this.params.e), this.sy + this.b * Math.sin(E)]; },
+    frame() {
+      const e = this.params.e;
+      this.a = Math.min(stage.w * 0.38, stage.h * 0.62 / Math.sqrt(1 - e * e) * 0.72, 340);
+      this.b = this.a * Math.sqrt(1 - e * e);
+      this.sx = stage.x + stage.w * 0.5 + this.a * e;   // star sits at a focus, ellipse stays centred
+      this.sy = stage.y + stage.h * 0.5;
+      this.E = this.solve(this.Mn);
+      [this.ppx, this.ppy] = this.pos(this.E);
+      const rN = 1 - e * Math.cos(this.E);              // distance in units of a
+      this.rN = rN;
+      this.vN = Math.sqrt((2 / rN - 1) / ((1 + e) / (1 - e)));  // speed relative to top speed
+      this.kf = this.vN * this.vN;
+      this.hist.unshift([this.ppx, this.ppy]);
+      if (this.hist.length > 40) this.hist.length = 40;
+      this.glowCenter = { x: this.ppx, y: this.ppy, r: 130, a: this.kf * 0.6 };
+    },
+    place(p, t) {
+      const u = (p.ri + 0.5) / p.rn;
+      switch (p.role) {
+        case 'star': {      // a dense, slowly churning ball: mass, not motion, so it stays graphite
+          const r = 24 * Math.cbrt(p.s1);
+          const a = p.ri * 2.399963 + t * (0.3 + p.s2 * 0.4);
+          p.tx = this.sx + Math.cos(a) * r; p.ty = this.sy + Math.sin(a) * r * 0.96;
+          p.ta = a + Math.PI / 2; p.tw = 0.9; p.tg = 0; p.k = 160; break;
+        }
+        case 'path': {
+          const E = u * TAU;
+          [p.tx, p.ty] = this.pos(E);
+          p.ta = Math.atan2(this.b * Math.cos(E), -this.a * Math.sin(E)); p.tw = 0.36; p.tg = 0; p.k = 80; break;
+        }
+        case 'radius': {
+          p.tx = lerp(this.sx, this.ppx, u); p.ty = lerp(this.sy, this.ppy, u);
+          p.ta = Math.atan2(this.ppy - this.sy, this.ppx - this.sx); p.tw = 0.5; p.tg = 0; p.k = 380; break;
+        }
+        case 'sweep': {     // equal-area wedge: positions from the last 1/12 of an orbit
+          const Mb = this.Mn - (p.s1) * TAU / 12;
+          const [qx, qy] = this.pos(this.solve(((Mb % TAU) + TAU) % TAU));
+          const s = Math.sqrt(p.s2);
+          p.tx = lerp(this.sx, qx, s); p.ty = lerp(this.sy, qy, s);
+          p.ta = Math.atan2(qy - this.sy, qx - this.sx); p.tw = 0.22; p.tg = this.kf * 0.12; p.k = 260; break;
+        }
+        case 'planet': {
+          const r = 10 * Math.sqrt(u);
+          const a = p.ri * 2.399963 + t * 1.2;
+          p.tx = this.ppx + Math.cos(a) * r; p.ty = this.ppy + Math.sin(a) * r;
+          p.ta = a + Math.PI / 2; p.tw = 0.95; p.tg = 0.25 + this.kf * 0.75; p.k = 480; break;
+        }
+        case 'trail': {
+          const hs = this.hist;
+          const h = hs[Math.min(hs.length - 1, Math.floor(u * hs.length))] || [this.ppx, this.ppy];
+          p.tx = h[0] + (p.s1 - 0.5) * 8; p.ty = h[1] + (p.s2 - 0.5) * 8;
+          p.ta = p.s3 * TAU; p.tw = 0.5 * (1 - u); p.tg = this.kf * 0.5 * (1 - u); p.k = 300; break;
+        }
+        default: placeDust(p, t);
+      }
+    },
+    phase() {
+      const c = Math.cos(this.E), s = Math.sin(this.E);
+      if (c > 0.88) return 0;
+      if (c < -0.88) return 2;
+      return s > 0 ? 1 : 3;
+    },
+    readouts() {
+      const { e, M } = this.params;
+      const v = 29.8 * Math.sqrt(M) * Math.sqrt(2 / this.rN - 1);   // Earth-like orbit at 1 AU
+      const T = Math.sqrt(1 / M);
+      return {
+        dist: `${this.rN.toFixed(2)} AU`,
+        speed: `${v.toFixed(1)} km/s`,
+        period: `${T.toFixed(2)} yr`,
+        live: `A heavier star pulls harder, so the same orbit takes less time. Around ${M.toFixed(2)} Suns this one takes ${T.toFixed(2)} years${e > 0.05 ? `, and its speed varies ${((1 + e) / (1 - e)).toFixed(1)}× from slowest to fastest` : ''}.`,
+      };
+    },
+  };
+
+  // ---------------------------------------------------------------- wave
+  const wave = {
+    id: 'wave',
+    name: 'Wave',
+    aliases: ['wave', 'waves', 'sine', 'rope', 'ripple', 'sound', 'vibration', 'wavelength', 'frequency'],
+    lede: 'Shake one end of a rope and a shape travels along it. The shape moves forward, but every bit of the rope only goes up and down.',
+    formula: '<i>v</i> = <i>f</i> × <i>λ</i>',
+    energyLabels: ['Stretch energy', 'Motion energy'],
+    roles: [['rope', 0.42], ['axis', 0.05], ['track', 0.04], ['marker', 0.07], ['span', 0.05], ['source', 0.05], ['dust', 0.32]],
+    params: { f: 0.5, A: 0.6, lam: 1.6 },
+    steps: [
+      { title: 'At a crest', body: 'The marked bit of rope reaches the top and stops for an instant.' },
+      { title: 'Moving down', body: 'Its neighbours pull it back down. It is fastest as it crosses the middle line.' },
+      { title: 'At a trough', body: 'It stops again at the bottom. It still hasn’t moved sideways at all.' },
+      { title: 'Moving up', body: 'It rises one beat behind its left-hand neighbour. That small delay, passed along the rope, is the wave.' },
+    ],
+    readoutDefs: [['speed', 'Wave speed'], ['period', 'One cycle'], ['height', 'Marker']],
+    controls: [
+      { type: 'range', key: 'f', label: 'Frequency', min: 0.15, max: 1.5, step: 0.05, fmt: (v) => `${v.toFixed(2)} Hz` },
+      { type: 'range', key: 'lam', label: 'Wavelength', min: 0.6, max: 3, step: 0.05, fmt: (v) => `${v.toFixed(2)} m` },
+      { type: 'range', key: 'A', label: 'Height', min: 0.15, max: 1, step: 0.05, fmt: (v) => `${Math.round(v * 30)} cm` },
+    ],
+    note: 'The bracket above the rope is one wavelength, crest to crest. Watch it glide right while the marker stays in its lane.',
+    hint: 'The marked point only moves up and down.',
+    init() { this.ph = 0; },
+    update(dt) { this.ph += dt * TAU * this.params.f; },
+    frame() {
+      const { A, lam } = this.params;
+      this.x0 = stage.x + stage.w * 0.07;
+      this.x1 = stage.x + stage.w * 0.95;
+      this.cy = stage.y + stage.h * 0.52;
+      this.ppm = (this.x1 - this.x0) / 4;                 // rope is 4 m long
+      this.Apx = A * Math.min(stage.h * 0.26, 150);
+      this.k = TAU / (lam * this.ppm);
+      this.mx = this.x0 + (this.x1 - this.x0) * 0.62;
+      this.mphi = this.ph - this.k * (this.mx - this.x0);
+      this.kf = Math.cos(this.mphi) ** 2;
+      this.glowCenter = { x: this.mx, y: this.cy - this.Apx * Math.sin(this.mphi), r: 120, a: this.kf * 0.5 };
+    },
+    yAt(x) { return this.cy - this.Apx * Math.sin(this.ph - this.k * (x - this.x0)); },
+    place(p, t) {
+      const u = (p.ri + 0.5) / p.rn;
+      const { x0, x1, cy, Apx, k } = this;
+      switch (p.role) {
+        case 'rope': {
+          const x = lerp(x0, x1, u);
+          const phi = this.ph - k * (x - x0);
+          const slope = Apx * k * Math.cos(phi);
+          const off = (p.s1 - 0.5) * 4;
+          p.tx = x; p.ty = cy - Apx * Math.sin(phi) + off;
+          p.ta = Math.atan(slope); p.tw = 0.9;
+          p.tg = 0.55 * Math.cos(phi) ** 2; p.k = 380; break;
+        }
+        case 'axis': {
+          p.tx = lerp(x0, x1, u); p.ty = cy; p.ta = 0; p.tw = 0.26; p.tg = 0; p.k = 100; break;
+        }
+        case 'track': {     // the marker's lane: straight up and down
+          p.tx = this.mx; p.ty = cy - Apx - 14 + u * (Apx * 2 + 28);
+          p.ta = Math.PI / 2; p.tw = 0.3; p.tg = 0; p.k = 120; break;
+        }
+        case 'marker': {
+          const r = 9 * Math.sqrt(u);
+          const a = p.ri * 2.399963 + t;
+          p.tx = this.mx + Math.cos(a) * r; p.ty = this.yAt(this.mx) + Math.sin(a) * r;
+          p.ta = a; p.tw = 0.98; p.tg = 0.2 + this.kf * 0.8; p.k = 480; break;
+        }
+        case 'span': {      // one wavelength, crest to crest, riding above the wave
+          const lamPx = TAU / k;
+          const rc = ((((this.ph - Math.PI / 2) / k) % lamPx) + lamPx) % lamPx;
+          const fits = rc + lamPx <= x1 - x0;
+          const y = cy - Apx - 30;
+          if (u < 0.1 || u > 0.9) {   // end ticks
+            const end = u < 0.1 ? rc : rc + lamPx;
+            p.tx = x0 + end; p.ty = y - 7 + (u < 0.1 ? u / 0.1 : (u - 0.9) / 0.1) * 14; p.ta = Math.PI / 2;
+          } else {
+            p.tx = x0 + rc + (u - 0.1) / 0.8 * lamPx; p.ty = y; p.ta = 0;
+          }
+          p.tw = fits ? 0.55 : 0; p.tg = 0; p.k = 200; break;
+        }
+        case 'source': {    // the hand shaking the end of the rope
+          const sy = this.yAt(x0);
+          p.tx = x0 - 16 + (p.s1 - 0.5) * 12; p.ty = sy + (p.s2 - 0.5) * 26;
+          p.ta = Math.PI / 2; p.tw = 0.9; p.tg = 0; p.k = 400; break;
+        }
+        default: placeDust(p, t);
+      }
+    },
+    phase() {
+      const s = Math.sin(this.mphi), c = Math.cos(this.mphi);
+      if (s > 0.92) return 0;
+      if (s < -0.92) return 2;
+      return c < 0 ? 1 : 3;
+    },
+    readouts() {
+      const { f, lam, A } = this.params;
+      const h = Math.sin(this.mphi) * A * 30;
+      const v = f * lam;
+      return {
+        speed: `${v.toFixed(2)} m/s`,
+        period: `${(1 / f).toFixed(2)} s`,
+        height: `${h >= 0 ? '+' : '−'}${Math.abs(h).toFixed(0)} cm`,
+        live: `${f.toFixed(2)} Hz × ${lam.toFixed(2)} m = ${v.toFixed(2)} m/s. Each crest moves that fast, while the rope itself goes nowhere.`,
+        kf: this.kf, pf: 1 - this.kf,
+      };
+    },
+  };
+
+  const CONCEPTS = [pendulum, orbit, wave];
+
+  // ================================================================ morphing between concepts
+  let current = home;
+  let view = 'home';
+  let T = 0;
+
+  function assignRoles(c, burstFrom) {
+    const order = P.map((_, i) => i);
+    for (let i = order.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [order[i], order[j]] = [order[j], order[i]]; }
+    const counts = c.roles.map(([, f]) => Math.floor(f * N));
+    counts[counts.length - 1] += N - counts.reduce((a, b) => a + b, 0);
+    let idx = 0;
+    c.roles.forEach(([role], r) => {
+      for (let i = 0; i < counts[r]; i++) {
+        const p = P[order[idx++]];
+        p.role = role; p.ri = i; p.rn = counts[r];
+        p.born = T; p.delay = reduceMotion ? 0 : rand(0, 0.55);
+        if (burstFrom && !reduceMotion) {   // explode outward with a little swirl
+          const dx = p.x - burstFrom.x, dy = p.y - burstFrom.y, d = Math.hypot(dx, dy) || 1;
+          const f = rand(160, 520);
+          p.vx += dx / d * f - dy / d * f * 0.35;
+          p.vy += dy / d * f + dx / d * f * 0.35;
+        }
+      }
+    });
+  }
+
+  function morphTo(c) {
+    const from = current.glowCenter || { x: W / 2, y: H / 2 };
+    current = c;
+    c.init();
+    computeStageGoal();
+    assignRoles(c, from);
+  }
+
+  // ================================================================ panel UI
+  const panel = $('#panel');
+  const hint = $('#hint');
+  let ui = null;
+
+  function buildPanel(c) {
+    const ctl = c.controls.map((d, i) => {
+      if (d.type === 'range') {
+        const v = c.params[d.key];
+        return `<label class="ctl"><span class="ctl-top"><span>${d.label}</span><output data-o="${d.key}">${d.fmt(v)}</output></span>
+          <input type="range" min="${d.min}" max="${d.max}" step="${d.step}" value="${v}" data-k="${d.key}"></label>`;
+      }
+      if (d.type === 'seg') {
+        return `<div class="ctl"><span class="ctl-top"><span>${d.label}</span></span>
+          <div class="seg" role="group" aria-label="${d.label}">${d.options.map(([l, v]) =>
+            `<button type="button" data-k="${d.key}" data-v="${v}" aria-pressed="${v === c.params[d.key]}">${l}</button>`).join('')}</div></div>`;
+      }
+      return `<button type="button" class="act" data-act="${i}">${d.label}</button>`;
+    }).join('');
+
+    panel.innerHTML = `
+      <h1 class="c-title">${c.name}</h1>
+      <p class="lede">${c.lede}</p>
+      <div class="formula"><div class="eq">${c.formula}</div><p class="eq-live" data-live></p></div>
+      <h2>How it works</h2>
+      <ol class="steps">${c.steps.map((s, i) => `<li data-step="${i}"><span class="n">${i + 1}</span><div><h3>${s.title}</h3><p>${s.body}</p></div></li>`).join('')}</ol>
+      <dl class="readouts">${c.readoutDefs.map(([k, l]) => `<div><dt>${l}</dt><dd data-r="${k}">–</dd></div>`).join('')}</dl>
+      ${c.energyLabels ? `<div class="energy"><div class="bar"><span class="pe"></span><span class="ke"></span></div>
+        <div class="elabels"><span>${c.energyLabels[0]}</span><span>${c.energyLabels[1]}</span></div></div>` : ''}
+      <h2>Try it</h2>
+      <div class="controls">${ctl}</div>
+      ${c.note ? `<p class="note">${c.note}</p>` : ''}`;
+    panel.scrollTop = 0;
+    panel.setAttribute('aria-label', `${c.name} explained`);
+    hint.textContent = c.hint || '';
+
+    ui = {
+      steps: [...panel.querySelectorAll('.steps li')],
+      reads: Object.fromEntries([...panel.querySelectorAll('[data-r]')].map((el) => [el.dataset.r, el])),
+      live: panel.querySelector('[data-live]'),
+      pe: panel.querySelector('.pe'), ke: panel.querySelector('.ke'),
+      phase: -2, lastText: 0,
+    };
+  }
+
+  panel.addEventListener('input', (e) => {
+    const k = e.target.dataset.k;
+    if (!k || current === home) return;
+    const v = parseFloat(e.target.value);
+    current.params[k] = v;
+    const def = current.controls.find((d) => d.key === k);
+    const out = panel.querySelector(`[data-o="${k}"]`);
+    if (out && def) out.textContent = def.fmt(v);
+  });
+  panel.addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b || current === home) return;
+    if (b.dataset.act) current.controls[+b.dataset.act].run();
+    if (b.dataset.k) {
+      current.params[b.dataset.k] = parseFloat(b.dataset.v);
+      b.parentElement.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    }
+  });
+
+  function updatePanel() {
+    if (!ui || current === home) return;
+    const ph = current.phase();
+    if (ph !== ui.phase) {
+      ui.steps.forEach((li, i) => li.classList.toggle('on', i === ph));
+      ui.phase = ph;
+    }
+    if (T - ui.lastText < 0.1) return;       // text readouts 10× a second is plenty
+    ui.lastText = T;
+    const r = current.readouts();
+    for (const k in ui.reads) ui.reads[k].textContent = r[k];
+    if (ui.live.textContent !== r.live) ui.live.textContent = r.live;
+    if (ui.pe && r.kf !== undefined) {
+      ui.pe.style.width = `${(r.pf * 100).toFixed(1)}%`;
+      ui.ke.style.width = `${(r.kf * 100).toFixed(1)}%`;
+    }
+  }
+
+  // ================================================================ search + routing
+  const form = $('#search'), q = $('#q'), miss = $('#miss'), chips = $('#chips');
+  chips.innerHTML = CONCEPTS.map((c) => `<button type="button" class="chip" data-go="${c.id}">${c.name}</button>`).join('');
+  chips.addEventListener('click', (e) => { const b = e.target.closest('[data-go]'); if (b) go(b.dataset.go); });
+
+  const norm = (s) => s.toLowerCase().trim().replace(/\s+/g, ' ');
+  function find(query) {
+    const s = norm(query);
+    if (!s) return null;
+    return CONCEPTS.find((c) => c.aliases.some((a) => a.startsWith(s) || s.includes(a))) || null;
+  }
+  q.addEventListener('input', () => {
+    miss.textContent = '';
+    const s = norm(q.value);
+    chips.querySelectorAll('.chip').forEach((b) => {
+      const c = CONCEPTS.find((x) => x.id === b.dataset.go);
+      b.dataset.dim = String(!!s && !c.aliases.some((a) => a.startsWith(s) || s.includes(a)));
+    });
+  });
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const c = find(q.value);
+    if (c) go(c.id);
+    else if (norm(q.value)) miss.textContent = `No visual for “${q.value.trim()}” yet. Try pendulum, orbit or wave.`;
+  });
+
+  function go(id) { if (location.hash !== `#${id}`) location.hash = id; else route(); }
+  $('#back').addEventListener('click', () => { location.hash = ''; });
+  addEventListener('keydown', (e) => { if (e.key === 'Escape' && view === 'concept') location.hash = ''; });
+
+  let routeToken = 0;
+  function route() {
+    const id = location.hash.slice(1);
+    const c = CONCEPTS.find((x) => x.id === id);
+    const token = ++routeToken;
+    if (!c) {
+      view = 'home'; document.body.dataset.view = 'home';
+      home.inhaling = false;
+      if (current !== home) { home.squeeze = 0.35; morphTo(home); }
+      q.value = ''; q.dispatchEvent(new Event('input'));
+      return;
+    }
+    if (current === home) {
+      // inhale: the cluster pulls in and spins up, then bursts into the concept
+      home.inhaling = true;
+      view = 'transit'; document.body.dataset.view = 'transit';
+      setTimeout(() => {
+        if (token !== routeToken) return;
+        view = 'concept'; document.body.dataset.view = 'concept';
+        buildPanel(c); morphTo(c);
+      }, reduceMotion ? 0 : 480);
+    } else {
+      view = 'concept'; document.body.dataset.view = 'concept';
+      buildPanel(c); morphTo(c);
+    }
+  }
+  addEventListener('hashchange', route);
+
+  // ================================================================ pointer on the canvas
+  let dragging = false;
+  canvas.addEventListener('pointermove', (e) => {
+    pointer.x = e.clientX; pointer.y = e.clientY;
+    if (dragging) current.drag(e.clientX, e.clientY);
+    else canvas.style.cursor = current.hitTest && current.hitTest(e.clientX, e.clientY) ? 'grab' : '';
+  });
+  canvas.addEventListener('pointerleave', () => { pointer.x = pointer.y = -1e4; });
+  canvas.addEventListener('pointerdown', (e) => {
+    if (current.hitTest && current.hitTest(e.clientX, e.clientY)) {
+      dragging = true; current.dragging = true; canvas.setPointerCapture(e.pointerId);
+      canvas.style.cursor = 'grabbing'; current.drag(e.clientX, e.clientY);
+    }
+  });
+  const endDrag = () => { if (dragging) { dragging = false; current.dragging = false; canvas.style.cursor = ''; } };
+  canvas.addEventListener('pointerup', endDrag);
+  canvas.addEventListener('pointercancel', endDrag);
+
+  // ================================================================ render loop
+  const ALPHAS = [0.12, 0.26, 0.45, 0.68, 0.92];
+  const paths = ALPHAS.map(() => [new Path2D(), new Path2D()]);
+  let last = performance.now();
+
+  function tick(now) {
+    const dt = Math.min(0.033, (now - last) / 1000);
+    last = now; T += dt;
+
+    // ease the stage rectangle toward its goal so layouts glide instead of jumping
+    const sk = 1 - Math.exp(-dt * 4);
+    for (const key of ['x', 'y', 'w', 'h']) stage[key] = lerp(stage[key], stageGoal[key], sk);
+
+    current.update(dt);
+    current.frame(T);
+
+    // --- simulate particles
+    for (const p of P) {
+      current.place(p, T);
+      const age = T - p.born - p.delay;
+      const e = clamp(age / 1.1, 0, 1);
+      const k = lerp(4, p.k, e * e * (3 - 2 * e));
+      const c = 2 * Math.sqrt(k);                     // critical damping: no wobble once settled
+      p.vx += ((p.tx - p.x) * k - p.vx * c) * dt;
+      p.vy += ((p.ty - p.y) * k - p.vy * c) * dt;
+      p.x += p.vx * dt; p.y += p.vy * dt;
+      p.g += (p.tg - p.g) * Math.min(1, dt * 9);
+      p.a += (p.tw - p.a) * Math.min(1, dt * 3.5);
+    }
+
+    draw();
+    updatePanel();
+    requestAnimationFrame(tick);
+  }
+
+  function draw() {
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+
+    // warm light thrown onto the background by the energy centre (like the reference's golden floor glow)
+    const gc = current.glowCenter;
+    if (gc && gc.a > 0.01) {
+      ctx.globalCompositeOperation = 'screen';
+      const g = ctx.createRadialGradient(gc.x, gc.y, 0, gc.x, gc.y, gc.r);
+      g.addColorStop(0, `rgba(255,190,100,${0.42 * gc.a})`);
+      g.addColorStop(1, 'rgba(255,190,100,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(gc.x - gc.r, gc.y - gc.r, gc.r * 2, gc.r * 2);
+    }
+
+    // graphite dashes, batched by opacity and thickness: 10 strokes instead of 1600
+    for (const pair of paths) { pair[0] = new Path2D(); pair[1] = new Path2D(); }
+    const hot = new Path2D();
+    let hotCount = 0;
+
+    ctx.globalCompositeOperation = 'screen';
+    for (const p of P) {
+      if (p.a < 0.03) continue;
+      const sp = Math.hypot(p.vx, p.vy);
+      const ang = sp > 60 ? Math.atan2(p.vy, p.vx) : p.ta;
+      const len = p.len + Math.min(sp * 0.018, 12);
+      const hx = Math.cos(ang) * len * 0.5, hy = Math.sin(ang) * len * 0.5;
+      if (p.g > 0.05) {
+        // halos overlap heavily inside dense shapes, so each one stays faint
+        const s = 8 + 24 * p.g;
+        ctx.globalAlpha = Math.min(1, p.g * p.a * 0.5);
+        ctx.drawImage(halo, p.x - s / 2, p.y - s / 2, s, s);
+      }
+      if (p.g > 0.6) { hot.moveTo(p.x - hx, p.y - hy); hot.lineTo(p.x + hx, p.y + hy); hotCount++; continue; }
+      let bi = 0;
+      for (let b = 1; b < ALPHAS.length; b++) if (Math.abs(ALPHAS[b] - p.a) < Math.abs(ALPHAS[bi] - p.a)) bi = b;
+      const path = paths[bi][p.thick ? 1 : 0];
+      path.moveTo(p.x - hx, p.y - hy); path.lineTo(p.x + hx, p.y + hy);
+    }
+
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = '#232427';
+    ALPHAS.forEach((a, i) => {
+      ctx.globalAlpha = a;
+      ctx.lineWidth = 1.35; ctx.stroke(paths[i][0]);
+      ctx.lineWidth = 2.1; ctx.stroke(paths[i][1]);
+    });
+    if (hotCount) {
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = '#c97a1c';
+      ctx.lineWidth = 2;
+      ctx.stroke(hot);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // ================================================================ start
+  addEventListener('resize', resize);
+  resize();
+  Object.assign(stage, stageGoal);
+  home.init();
+  assignRoles(home, null);
+  P.forEach((p) => { p.delay = rand(0, 0.9); });   // first load: particles gather from a scattered field
+  if (location.hash.length > 1) route();
+  requestAnimationFrame(tick);
+})();

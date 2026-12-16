@@ -1,0 +1,21 @@
+# Secrets and local config
+.env
+.env.*
+*.pem
+*.key
+.claude/settings.local.json
+
+# Dependencies and environments (if the project grows a build step)
+node_modules/
+.venv/
+venv/
+__pycache__/
+dist/
+
+# Editor and OS clutter
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log
