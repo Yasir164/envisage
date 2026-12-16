@@ -146,19 +146,27 @@ body:not([data-view="concept"]) .panel { opacity: 0; transform: translateX(36px)
   margin: 26px 0 10px; font-size: 15px; font-weight: 600; letter-spacing: -0.005em; color: var(--graphite);
 }
 
+.steps-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 26px 0 10px; }
+.steps-head h2 { margin: 0; }
+.seg.seg-sm { display: inline-grid; padding: 2px; border-radius: 10px; }
+.seg.seg-sm button { font-size: 13px; padding: 6px 9px; border-radius: 8px; font-variant-numeric: tabular-nums; }
+
 .steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
-.steps li {
-  display: grid; grid-template-columns: 26px 1fr; gap: 12px; align-items: start;
-  padding: 10px 12px 10px 10px; border-radius: 12px;
-  opacity: .5; transition: opacity .35s, background .35s;
+.steps li { border-radius: 12px; opacity: .5; transition: opacity .35s, background .35s; }
+.steps li:hover { opacity: .8; }
+.step {
+  display: grid; grid-template-columns: 26px 1fr; gap: 12px; align-items: start; width: 100%;
+  padding: 10px 12px 10px 10px; border: 0; border-radius: 12px; background: transparent;
+  font: inherit; color: inherit; text-align: left; cursor: pointer;
 }
 .steps .n {
   width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center;
   font-size: 13px; font-weight: 600; border: 1px solid rgba(35, 36, 39, .35);
   font-variant-numeric: tabular-nums; transition: background .35s, border-color .35s, box-shadow .35s;
 }
-.steps h3 { margin: 3px 0 2px; font-size: 16px; font-weight: 600; letter-spacing: -0.01em; }
-.steps p { margin: 0; font-size: 14.5px; line-height: 1.45; color: #3e3f43; }
+.steps .st { display: block; margin: 3px 0 2px; font-size: 16px; font-weight: 600; letter-spacing: -0.01em; }
+.steps .sb { display: block; font-size: 14.5px; line-height: 1.45; color: #3e3f43; }
+.steps-tip { margin: 8px 0 0 10px; font-size: 13px; color: var(--ash); }
 .steps li.on { opacity: 1; background: rgba(255, 255, 255, .45); }
 .steps li.on .n {
   background: var(--ember); border-color: var(--ember);
