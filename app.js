@@ -903,6 +903,7 @@
   const SUPERSCRIPT = '⁰¹²³⁴⁵⁶⁷⁸⁹';
   const sup = (n) => String(n).split('').map((d) => SUPERSCRIPT[d]).join('');
   const BOX_ASPECT = 0.62;                                // box height ÷ width, in the gas's own units
+  const REWIND_SECS = 4;                                  // a reversal replays the whole history in at most this long
 
   const entropy = {
     id: 'entropy',
@@ -944,9 +945,26 @@
       }
       this.sigma = sigma;
       this.wallUp = true; this.lift = 0; this.wait = 0;
+      this.age = 0; this.dir = 1; this.boost = 1; this.rewound = false; this.flashAt = -1e9;
     },
-    removeWall() { this.wallUp = false; },
-    reverse() { for (let i = 0; i < GAS_MAX; i++) { this.VX[i] = -this.VX[i]; this.VY[i] = -this.VY[i]; } },
+    removeWall() {          // remember the ordered state, so a rewind can land on it exactly
+      this.wallUp = false; this.age = 0; this.dir = 1; this.rewound = false;
+      this.X0 = this.X.slice(); this.Y0 = this.Y.slice();
+    },
+    reverse() {
+      for (let i = 0; i < GAS_MAX; i++) { this.VX[i] = -this.VX[i]; this.VY[i] = -this.VY[i]; }
+      this.flashAt = performance.now();
+      if (timeScale === 0) setSpeed(0.25);                                   // a reversal you can't see isn't one
+      if (this.wallUp) return;                                               // still ordered: nothing to undo yet
+      this.dir = -this.dir;
+      // Going back takes exactly as long as coming here did, which can be minutes. Replay it faster.
+      this.boost = this.dir < 0 ? Math.max(1, this.age / (REWIND_SECS * Math.max(timeScale, 0.25))) : 1;
+    },
+    landHome() {            // the rewind reached the moment the wall lifted: put it back
+      this.X.set(this.X0); this.Y.set(this.Y0);                              // erase rounding drift
+      this.wallUp = true; this.wait = -1.5;                                  // hold the ordered state a little longer
+      this.age = 0; this.dir = 1; this.boost = 1; this.rewound = true;
+    },
     step(dt) {
       for (let i = 0; i < this.mn; i++) {
         let x = this.X[i] + this.VX[i] * dt, y = this.Y[i] + this.VY[i] * dt;
@@ -963,11 +981,16 @@
       if (this.params.temp !== this.mt) {                                    // speeds scale with √temperature
         const f = Math.sqrt(this.params.temp / this.mt);
         for (let i = 0; i < GAS_MAX; i++) { this.VX[i] *= f; this.VY[i] *= f; }
-        this.sigma *= f; this.mt = this.params.temp;
+        this.sigma *= f; this.mt = this.params.temp; this.age /= f;          // same paths, walked faster
       }
       if (this.wallUp && (this.wait += dt) > 1.5) this.removeWall();         // give the ordered state a moment first
-      this.lift = this.wallUp ? 0 : Math.min(1, this.lift + dt * 1.6);
-      this.step(dt);
+      this.lift = this.wallUp ? Math.max(0, this.lift - dt * 1.6) : Math.min(1, this.lift + dt * 1.6);
+      if (this.wallUp) { this.step(dt); return; }
+      if (this.dir > 0) { this.step(dt); this.age += dt; return; }
+      const d = dt * this.boost;
+      if (d < this.age) { this.step(d); this.age -= d; return; }
+      this.step(this.age);                                                   // stop exactly at the start, not past it
+      this.landHome();
     },
     counts() {
       let L = 0;
@@ -984,6 +1007,7 @@
       this.by = stage.y + (stage.h - this.bh) / 2;
       this.c = this.counts();
       this.glowCenter = null;
+      this.flash = clamp(1 - (performance.now() - this.flashAt) / 700, 0, 1);   // a flare marks the instant of reversal
     },
     placeOutside(p, t) {    // ambient dust, kept out of the box so it never looks like gas
       placeDust(p, t);
@@ -1021,7 +1045,7 @@
           p.tx = bx + this.X[i] * s; p.ty = by + this.Y[i] * s;
           p.ta = Math.atan2(this.VY[i], this.VX[i]);
           const v2 = this.VX[i] ** 2 + this.VY[i] ** 2;
-          p.tw = 0.92; p.tg = Math.min(1, v2 / (6 * this.sigma * this.sigma)) * 0.95;
+          p.tw = 0.92; p.tg = Math.max(Math.min(1, v2 / (6 * this.sigma * this.sigma)) * 0.95, this.flash * 0.9);
           p.k = 700; break;
         }
         default: this.placeOutside(p, t);
@@ -1037,7 +1061,7 @@
       if (i === 0) return;
       this.removeWall(); this.lift = 1;
       const goal = [0, 0.08, 0.75, 0.985][i];
-      for (let k = 0; k < 3600 && this.counts().spread < goal; k++) this.step(1 / 60);
+      for (let k = 0; k < 3600 && this.counts().spread < goal; k++) { this.step(1 / 60); this.age += 1 / 60; }
     },
     readouts() {
       const { L, R, spread, lnW } = this.c;
@@ -1045,11 +1069,16 @@
       const chance = n <= 13 ? `1 in ${(2 ** n).toLocaleString('en')}` : `1 in 10${sup(Math.round(n * Math.log10(2)))}`;
       const log10W = lnW / Math.LN10;
       const W = log10W < 6 ? Math.round(Math.exp(lnW)).toLocaleString('en') : `about 10${sup(Math.round(log10W))}`;
+      const live = this.dir < 0
+        ? `Every molecule is retracing its exact path, so the gas un-mixes on its own. Right now ${W} ${W === '1' ? 'arrangement gives' : 'arrangements give'} this ${L} : ${R} split.`
+        : this.rewound && this.wallUp
+          ? `Back to all ${n} on the left: 1 arrangement, so S = 0 again. It only worked because every molecule was flipped at once.`
+          : `Right now ${W} ${W === '1' ? 'arrangement gives' : 'arrangements give'} this ${L} : ${R} split. With all ${n} on the left there is exactly 1, so S = k ln 1 = 0.`;
       return {
         spread: `${Math.round(spread * 100)}%`,
         split: `${L} : ${R}`,
         chance,
-        live: `Right now ${W} ${W === '1' ? 'arrangement gives' : 'arrangements give'} this ${L} : ${R} split. With all ${n} on the left there is exactly 1, so S = k ln 1 = 0.`,
+        live,
         kf: spread, pf: 1 - spread,
       };
     },
