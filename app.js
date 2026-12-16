@@ -249,10 +249,20 @@
     },
     phase() {
       if (this.dragging || this.amp < 0.02) return -1;
+      // Swing ≈ A·cos(φ). Splitting φ into equal quarters gives each step the same time on screen;
+      // cos(π/8) and cos(3π/8) are where those quarters begin and end.
       const rel = Math.abs(this.th) / this.amp;
-      if (rel < 0.16) return 2;
-      if (rel > 0.9) return 0;
+      if (rel < 0.383) return 2;
+      if (rel > 0.924) return 0;
       return this.th * this.w < 0 ? 1 : 3;
+    },
+    seek(i) {   // put the bob in the middle of step i, swinging right to left
+      const { L, g } = this.params;
+      const A = this.amp > 0.05 ? this.amp : 35 * DEG;
+      this.th = A * [1, Math.SQRT1_2, 0, -Math.SQRT1_2][i];
+      const E = g * L * (1 - Math.cos(A));
+      this.w = -Math.sqrt(Math.max(0, 2 * (E - g * L * (1 - Math.cos(this.th))))) / L;
+      this.hist.length = 0;
     },
     readouts() {
       const { L, g } = this.params;
@@ -363,11 +373,10 @@
       }
     },
     phase() {
-      const c = Math.cos(this.E), s = Math.sin(this.E);
-      if (c > 0.88) return 0;
-      if (c < -0.88) return 2;
-      return s > 0 ? 1 : 3;
+      // quarters of orbit *time* (mean anomaly), not of position, so the fast close pass isn't a flash
+      return Math.floor(((this.Mn + Math.PI / 4) % TAU) / (Math.PI / 2)) % 4;
     },
+    seek(i) { this.Mn = i * Math.PI / 2; this.hist.length = 0; },
     readouts() {
       const { e, M } = this.params;
       const v = 29.8 * Math.sqrt(M) * Math.sqrt(2 / this.rN - 1);   // Earth-like orbit at 1 AU
@@ -469,11 +478,11 @@
       }
     },
     phase() {
-      const s = Math.sin(this.mphi), c = Math.cos(this.mphi);
-      if (s > 0.92) return 0;
-      if (s < -0.92) return 2;
-      return c < 0 ? 1 : 3;
+      // equal quarters of the marker's cycle, centred on crest, middle (down), trough, middle (up)
+      const d = (((this.mphi - Math.PI / 4) % TAU) + TAU) % TAU;
+      return Math.floor(d / (Math.PI / 2)) % 4;
     },
+    seek(i) { this.ph = Math.PI / 2 * (i + 1) + this.k * (this.mx - this.x0); },
     readouts() {
       const { f, lam, A } = this.params;
       const h = Math.sin(this.mphi) * A * 30;
@@ -494,6 +503,10 @@
   let current = home;
   let view = 'home';
   let T = 0;
+  // Playback speed for the concept's physics (0 = paused). Readouts stay in real units;
+  // only the clock is slowed, so each phase stays lit long enough to read.
+  const SPEEDS = [['Pause', 0], ['¼×', 0.25], ['½×', 0.5], ['1×', 1]];
+  let timeScale = 0.25;
 
   function assignRoles(c, burstFrom) {
     const order = P.map((_, i) => i);
@@ -548,8 +561,12 @@
       <h1 class="c-title">${c.name}</h1>
       <p class="lede">${c.lede}</p>
       <div class="formula"><div class="eq">${c.formula}</div><p class="eq-live" data-live></p></div>
-      <h2>How it works</h2>
-      <ol class="steps">${c.steps.map((s, i) => `<li data-step="${i}"><span class="n">${i + 1}</span><div><h3>${s.title}</h3><p>${s.body}</p></div></li>`).join('')}</ol>
+      <div class="steps-head"><h2>How it works</h2>
+        <div class="seg seg-sm" role="group" aria-label="Playback speed">${SPEEDS.map(([l, v]) =>
+          `<button type="button" data-speed="${v}" aria-pressed="${v === timeScale}"${v === 0 ? ' aria-label="Pause"' : ` aria-label="${v} times speed"`}>${l}</button>`).join('')}</div></div>
+      <ol class="steps">${c.steps.map((s, i) => `<li data-step="${i}"><button type="button" class="step" data-seek="${i}" title="Pause here">
+        <span class="n">${i + 1}</span><span><span class="st">${s.title}</span><span class="sb">${s.body}</span></span></button></li>`).join('')}</ol>
+      <p class="steps-tip">Click a step to pause the motion there.</p>
       <dl class="readouts">${c.readoutDefs.map(([k, l]) => `<div><dt>${l}</dt><dd data-r="${k}">–</dd></div>`).join('')}</dl>
       ${c.energyLabels ? `<div class="energy"><div class="bar"><span class="pe"></span><span class="ke"></span></div>
         <div class="elabels"><span>${c.energyLabels[0]}</span><span>${c.energyLabels[1]}</span></div></div>` : ''}
@@ -581,12 +598,19 @@
   panel.addEventListener('click', (e) => {
     const b = e.target.closest('button');
     if (!b || current === home) return;
+    if (b.dataset.speed !== undefined) { setSpeed(parseFloat(b.dataset.speed)); return; }
+    if (b.dataset.seek !== undefined) { current.seek(+b.dataset.seek); setSpeed(0); return; }
     if (b.dataset.act) current.controls[+b.dataset.act].run();
     if (b.dataset.k) {
       current.params[b.dataset.k] = parseFloat(b.dataset.v);
       b.parentElement.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
     }
   });
+
+  function setSpeed(v) {
+    timeScale = v;
+    panel.querySelectorAll('[data-speed]').forEach((x) => x.setAttribute('aria-pressed', String(parseFloat(x.dataset.speed) === v)));
+  }
 
   function updatePanel() {
     if (!ui || current === home) return;
@@ -595,7 +619,7 @@
       ui.steps.forEach((li, i) => li.classList.toggle('on', i === ph));
       ui.phase = ph;
     }
-    if (T - ui.lastText < 0.1) return;       // text readouts 10× a second is plenty
+    if (T - ui.lastText < 0.25) return;      // 4 updates a second: fast enough to follow, slow enough to read
     ui.lastText = T;
     const r = current.readouts();
     for (const k in ui.reads) ui.reads[k].textContent = r[k];
@@ -695,7 +719,7 @@
     const sk = 1 - Math.exp(-dt * 4);
     for (const key of ['x', 'y', 'w', 'h']) stage[key] = lerp(stage[key], stageGoal[key], sk);
 
-    current.update(dt);
+    current.update(current === home ? dt : dt * timeScale);   // the idle cluster always runs at full speed
     current.frame(T);
 
     // --- simulate particles
