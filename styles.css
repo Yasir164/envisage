@@ -28,6 +28,16 @@ body[data-theme="silver"] {
   --shadow: rgba(50, 35, 10, .5);
   --on-ink: #fbfaf7;         /* text on an ink-filled button */
   --thumb-ring: #f2f2ef;
+  /* liquid glass */
+  --lg-tint: rgba(246, 246, 242, .36);
+  --lg-rim: inset 0 1px 0 rgba(255, 255, 255, .95), inset 1px 0 0 rgba(255, 255, 255, .55),
+            inset 0 -1px 0 rgba(255, 255, 255, .3), inset 0 0 0 1px rgba(255, 255, 255, .28),
+            inset 0 0 36px rgba(255, 255, 255, .22);
+  --lg-glint: rgba(255, 255, 255, .45);
+  --lg-sheen: rgba(255, 255, 255, .5);
+  --lg-drop: rgba(255, 255, 255, .5);
+  --lg-drop-rim: inset 0 1px 0 rgba(255, 255, 255, .95), inset 0 -1px 0 rgba(255, 255, 255, .35),
+                 inset 0 0 0 1px rgba(255, 255, 255, .35), 0 6px 18px -10px rgba(40, 30, 10, .35);
   color-scheme: light;
 }
 
@@ -51,6 +61,16 @@ body[data-theme="space"] {
   --shadow: rgba(0, 0, 0, .7);
   --on-ink: #0b0c10;
   --thumb-ring: #14161d;
+  /* liquid glass */
+  --lg-tint: rgba(14, 16, 26, .42);
+  --lg-rim: inset 0 1px 0 rgba(255, 255, 255, .28), inset 1px 0 0 rgba(255, 255, 255, .14),
+            inset 0 -1px 0 rgba(255, 255, 255, .08), inset 0 0 0 1px rgba(255, 255, 255, .07),
+            inset 0 0 40px rgba(140, 160, 255, .05);
+  --lg-glint: rgba(255, 255, 255, .1);
+  --lg-sheen: rgba(255, 255, 255, .12);
+  --lg-drop: rgba(255, 255, 255, .075);
+  --lg-drop-rim: inset 0 1px 0 rgba(255, 255, 255, .3), inset 0 -1px 0 rgba(255, 255, 255, .06),
+                 inset 0 0 0 1px rgba(255, 255, 255, .09), 0 8px 22px -12px rgba(0, 0, 0, .8);
   color-scheme: dark;
 }
 
@@ -163,18 +183,64 @@ body:not([data-view="home"]) .home-title { opacity: 0; transform: translateY(-14
 .chip:hover { background: var(--wash-hover); border-color: var(--line-strong); }
 .chip[data-dim="true"] { opacity: .35; }
 
-/* Concept panel */
-.panel {
+/* Concept panel: a liquid glass slab (.panel-glass) holding a scrolling sheet (.panel).
+   The glass bends the animation behind it (see glass.js), has a lit rim, a highlight that
+   follows the pointer, and a sheen that sweeps across once when it opens. */
+.panel-glass {
   position: absolute; top: 76px; right: 24px; bottom: 24px; width: var(--panel-w);
+  border-radius: 24px; overflow: hidden; isolation: isolate; pointer-events: auto;
+  background: var(--lg-tint);
+  backdrop-filter: blur(18px) saturate(1.3); -webkit-backdrop-filter: blur(18px) saturate(1.3);
+  box-shadow: var(--lg-rim), 0 40px 80px -40px var(--shadow);
+  transition: opacity .55s .15s, transform .7s .1s cubic-bezier(.2, .7, .2, 1);
+}
+/* Chromium can run an SVG filter as a backdrop filter: real refraction at the rim */
+.lg-refract .panel-glass { backdrop-filter: url(#lg-refract); }
+body:not([data-view="concept"]) .panel-glass { opacity: 0; transform: translateX(36px) scale(.98); pointer-events: none; transition-delay: 0s; }
+
+.panel-glass::before,
+.panel-glass::after { content: ""; position: absolute; inset: 0; z-index: 2; pointer-events: none; border-radius: inherit; }
+.panel-glass::before {   /* light catching the glass where the pointer is */
+  background: radial-gradient(340px circle at var(--mx, 70%) var(--my, -10%), var(--lg-glint), transparent 62%);
+  opacity: 0; transition: opacity .45s;
+}
+.panel-glass:hover::before { opacity: 1; }
+.panel-glass::after {    /* one sheen sweep as the panel opens */
+  background: linear-gradient(105deg, transparent 38%, var(--lg-sheen) 50%, transparent 62%);
+  transform: translateX(-130%);
+}
+.panel-glass.lg-open::after { animation: lg-sheen 1.25s cubic-bezier(.25, .7, .25, 1) .2s both; }
+@keyframes lg-sheen { from { transform: translateX(-130%); } to { transform: translateX(130%); } }
+
+.panel {
+  position: relative; z-index: 1; height: 100%;
   overflow-y: auto; overscroll-behavior: contain;
   padding: 30px 30px 26px;
-  background: var(--glass); border: 1px solid var(--glass-edge); border-radius: 22px;
-  backdrop-filter: blur(20px) saturate(1.1); -webkit-backdrop-filter: blur(20px) saturate(1.1);
-  box-shadow: 0 40px 80px -40px var(--shadow), inset 0 1px 0 var(--glass-inset);
-  transition: opacity .55s .15s, transform .7s .1s cubic-bezier(.2, .7, .2, 1);
   scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent;
 }
-body:not([data-view="concept"]) .panel { opacity: 0; transform: translateX(36px); pointer-events: none; transition-delay: 0s; }
+
+/* The active step's liquid droplet (positioned by glass.js) */
+.lg-blob {
+  position: absolute; top: 0; left: 0; z-index: 0; pointer-events: none;
+  border-radius: 14px; transform-origin: 50% 50%;
+  background:
+    radial-gradient(120px circle at 22px 50%, rgba(227, 154, 53, .2), transparent 70%),
+    var(--lg-drop);
+  box-shadow: var(--lg-drop-rim);
+  opacity: 0; transition: opacity .3s;
+}
+.lg-blob.show { opacity: 1; }
+
+/* Sliding glass thumb for segmented controls (positioned by glass.js) */
+.seg:not(.theme) { position: relative; }   /* the theme switch is already absolutely positioned */
+.seg button { position: relative; z-index: 1; }
+.seg-thumb {
+  position: absolute; top: 3px; bottom: 3px; left: 0; width: 0; z-index: 0; pointer-events: none;
+  border-radius: 9px; background: var(--pressed); box-shadow: var(--lg-drop-rim);
+  transition: opacity .2s;
+}
+.seg-sm .seg-thumb { top: 2px; bottom: 2px; border-radius: 8px; }
+.seg.has-thumb button[aria-pressed="true"] { background: transparent; box-shadow: none; }
 
 .c-title {
   margin: 0; font-size: clamp(44px, 4.6vw, 64px); line-height: .92; font-weight: 600;
@@ -195,7 +261,7 @@ body:not([data-view="concept"]) .panel { opacity: 0; transform: translateX(36px)
 .seg.seg-sm { display: inline-grid; padding: 2px; border-radius: 10px; }
 .seg.seg-sm button { font-size: 13px; padding: 6px 9px; border-radius: 8px; font-variant-numeric: tabular-nums; }
 
-.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; position: relative; z-index: 1; }
 .steps li { border-radius: 12px; opacity: .5; transition: opacity .35s, background .35s; }
 .steps li:hover { opacity: .8; }
 .step {
@@ -211,7 +277,7 @@ body:not([data-view="concept"]) .panel { opacity: 0; transform: translateX(36px)
 .steps .st { display: block; margin: 3px 0 2px; font-size: 16px; font-weight: 600; letter-spacing: -0.01em; }
 .steps .sb { display: block; font-size: 14.5px; line-height: 1.45; color: var(--ink-2); }
 .steps-tip { margin: 8px 0 0 10px; font-size: 13px; color: var(--ash); }
-.steps li.on { opacity: 1; background: var(--wash-on); }
+.steps li.on { opacity: 1; }   /* its background is the liquid droplet behind the list */
 .steps li.on .n {
   background: var(--ember); border-color: var(--ember); color: #1d1406;
   box-shadow: 0 0 0 4px rgba(227, 154, 53, .22), 0 0 18px rgba(255, 190, 90, .8);
@@ -282,8 +348,9 @@ body:not([data-view="concept"]) .stage-meta { opacity: 0; }
   .theme { top: 10px; right: 12px; }
   .theme button { padding: 8px 9px; }
   body[data-view="concept"] .theme .label { display: none; }
-  .panel { top: 54vh; left: 12px; right: 12px; bottom: 12px; width: auto; padding: 22px 20px; }
-  body:not([data-view="concept"]) .panel { transform: translateY(30px); }
+  .panel-glass { top: 54vh; left: 12px; right: 12px; bottom: 12px; width: auto; border-radius: 22px; }
+  .panel { padding: 22px 20px; }
+  body:not([data-view="concept"]) .panel-glass { transform: translateY(30px) scale(.98); }
   .stage-meta { left: 18px; bottom: auto; top: calc(54vh - 52px); font-size: 13px; }
   .readouts dd { font-size: 19px; }
   .steps-head { flex-wrap: wrap; row-gap: 8px; }
