@@ -130,6 +130,17 @@ body[data-view="transit"] .back { opacity: 0; transform: translateX(-8px); point
 .theme [data-theme-set="silver"] .dot { background: linear-gradient(135deg, #f1f1ee, #8e8f92); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .2); }
 .theme [data-theme-set="space"] .dot { background: radial-gradient(circle at 35% 35%, #3a3d4a, #05060a); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .25); }
 
+/* Swarm size, beside the theme switch */
+.dots {
+  position: absolute; top: 14px; right: 188px; height: 31px; pointer-events: auto;
+  display: flex; align-items: center; gap: 10px; padding: 0 14px;
+  background: var(--glass); border: 1px solid var(--glass-edge); border-radius: 10px;
+  backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+  font-size: 13px; font-weight: 500;
+}
+.dots input { width: 120px; }
+.dots output { min-width: 4.2ch; text-align: right; font-variant-numeric: tabular-nums; }
+
 /* Home: the search under the cluster, as in the sketch */
 .home {
   position: absolute; left: 50%; transform: translateX(-50%);
@@ -350,6 +361,9 @@ body:not([data-view="concept"]) .stage-meta { opacity: 0; }
   .theme { top: 10px; right: 12px; }
   .theme button { padding: 8px 9px; }
   body[data-view="concept"] .theme .label { display: none; }
+  .dots { top: 10px; right: 172px; gap: 8px; padding: 0 10px; }
+  .dots input { width: 84px; }
+  body[data-view="concept"] .dots { right: 90px; }
   .panel-glass { top: 54vh; left: 12px; right: 12px; bottom: 12px; width: auto; border-radius: 22px; }
   .panel { padding: 22px 20px; }
   body:not([data-view="concept"]) .panel-glass { transform: translateY(30px) scale(.98); }
@@ -357,6 +371,14 @@ body:not([data-view="concept"]) .stage-meta { opacity: 0; }
   .readouts dd { font-size: 19px; }
   .steps-head { flex-wrap: wrap; row-gap: 8px; }
   .seg.seg-sm:not(.theme) button { padding: 6px 7px; }
+}
+
+/* Phones: keep what the slider is for, drop the exact count */
+@media (max-width: 560px) {
+  .dots output, .back-label { display: none; }
+  .dots { right: 166px; }
+  .dots input { width: 60px; }
+  .back { padding: 9px 11px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

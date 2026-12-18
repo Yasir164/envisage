@@ -17,14 +17,18 @@
   const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   const canvas = $('#stage');
-  const ctx = canvas.getContext('2d');
+  const gpu = window.createRenderer ? window.createRenderer(canvas) : null;   // render.js; null without WebGL 2
+  const ctx = gpu ? null : canvas.getContext('2d');
   let W = 0, H = 0, DPR = 1;
 
   // ---------------------------------------------------------------- particles
-  const N = innerWidth < 700 ? 950 : 1600;
+  // The swarm's size is adjustable (the Dots slider). BASE_N is the starting size the visuals were tuned for.
+  const BASE_N = innerWidth < 700 ? 950 : 1600, MAX_N = gpu ? 8000 : 4000;
+  let N = BASE_N;
+  try { N = clamp(parseInt(localStorage.getItem('envisage-dots'), 10) || BASE_N, BASE_N, MAX_N); } catch (e) { /* private mode */ }
   const P = [];
-  for (let i = 0; i < N; i++) {
-    P.push({
+  function makeParticle() {
+    return {
       x: rand(0, innerWidth), y: rand(0, innerHeight), vx: 0, vy: 0,
       tx: 0, ty: 0, ta: 0,     // target position and resting dash angle
       tg: 0, g: 0,             // target glow and current glow (gold = energy of motion)
@@ -34,8 +38,9 @@
       len: rand(1.6, 5.2),
       s1: Math.random(), s2: Math.random(), s3: Math.random(),
       role: '', ri: 0, rn: 1, born: 0, delay: 0,
-    });
+    };
   }
+  for (let i = 0; i < N; i++) P.push(makeParticle());
 
   // Soft gold halo, pre-rendered once and stamped with drawImage (much cheaper than gradients per particle)
   const halo = document.createElement('canvas');
@@ -106,6 +111,8 @@
       }
     }
   }
+
+  if (gpu) gpu.setSheets([{ image: halo, cols: 1, rows: 1 }, { image: rocks, cols: ROCK_ROT, rows: ROCK_SHAPES * 2 }]);
 
   // ---------------------------------------------------------------- Space theme: star field (painted once per resize)
   const sky = $('#sky');
@@ -227,7 +234,7 @@
       p.tx = X; p.ty = Y; p.k = k;
       if (p.role === 'shell') { p.tw = 0.18 + 0.72 * depth; p.tg = 0; }
       else {
-        p.tw = 0.9;
+        p.tw = 0.9 * grain;                // lets the gold through when the core is packed
         p.tg = (this.inhaling ? 1 : 0.55) * (0.55 + 0.45 * Math.sin(t * 2.3 + p.s2 * TAU));
       }
     },
@@ -237,7 +244,7 @@
   function placeDust(p, t) {
     p.tx = stage.x + stage.w * (0.5 + 0.47 * Math.sin(p.s1 * 40 + t * 0.05 * (0.4 + p.s2)));
     p.ty = stage.y + stage.h * (0.5 + 0.46 * Math.sin(p.s2 * 40 + t * 0.04 * (0.4 + p.s3)));
-    p.ta = p.s3 * TAU; p.tw = 0.1 + p.s3 * 0.1; p.tg = 0; p.k = 12;
+    p.ta = p.s3 * TAU; p.tw = (0.1 + p.s3 * 0.1) * dustDim; p.tg = 0; p.k = 12;
   }
 
   // ---------------------------------------------------------------- pendulum
@@ -897,9 +904,12 @@
   // ---------------------------------------------------------------- entropy
   // An ideal gas (molecules bounce off the walls but not each other), so its motion is exactly
   // reversible: that's what lets "Reverse every molecule" un-mix it.
-  const GAS_MAX = Math.floor(N * 0.4);
+  const gasMax = () => Math.floor(N * 0.4);               // molecules the current swarm can show
+  const gasDefault = () => Math.floor((Math.min(400, BASE_N * 0.4) * N) / BASE_N);
+  const GAS_CAP = Math.floor(MAX_N * 0.4);                // all of these are simulated, so a bigger swarm reveals
+                                                          // molecules that already share the gas's whole history
   const LOG_FACT = [0];                                   // ln(k!) for counting arrangements
-  for (let k = 1; k <= GAS_MAX; k++) LOG_FACT[k] = LOG_FACT[k - 1] + Math.log(k);
+  for (let k = 1; k <= GAS_CAP; k++) LOG_FACT[k] = LOG_FACT[k - 1] + Math.log(k);
   const SUPERSCRIPT = '⁰¹²³⁴⁵⁶⁷⁸⁹';
   const sup = (n) => String(n).split('').map((d) => SUPERSCRIPT[d]).join('');
   const BOX_ASPECT = 0.62;                                // box height ÷ width, in the gas's own units
@@ -937,7 +947,7 @@
     formula: '<i>S</i> = <i>k</i> ln <i>W</i>',
     energyLabels: ['Ordered', 'Spread out'],
     roles: [['box', 0.07], ['wall', 0.03], ['mid', 0.02], ['gas', 0.4], ['dust', 0.48]],
-    params: { n: Math.min(400, GAS_MAX), temp: 1 },
+    params: { n: gasDefault(), temp: 1 },
     steps: [
       { title: 'Held on one side', body: 'All the gas starts in the left half, behind a wall. There is only one way to have every molecule on the left, so W = 1 and the entropy is zero.' },
       { title: 'Wall removed', body: 'The molecules keep moving at random. Nothing pulls them to the right, but nothing stops them either, so some wander across.' },
@@ -946,7 +956,7 @@
     ],
     readoutDefs: [['spread', 'Spread'], ['split', 'Left : right'], ['chance', 'Back by luck']],
     controls: [
-      { type: 'range', key: 'n', label: 'Molecules', min: 10, max: GAS_MAX, step: 1, fmt: (v) => `${v}` },
+      { type: 'range', key: 'n', label: 'Molecules', min: 10, get max() { return gasMax(); }, step: 1, fmt: (v) => `${v}` },
       { type: 'range', key: 'temp', label: 'Temperature', min: 0.4, max: 2.5, step: 0.05, fmt: (v) => (v < 0.8 ? 'Cool' : v < 1.4 ? 'Room' : 'Hot') },
       { type: 'action', label: 'Start over', run: () => entropy.reset() },
       { type: 'action', label: 'Reverse every molecule', run: () => entropy.reverse() },
@@ -958,10 +968,10 @@
     reset() {
       const n = this.params.n;
       this.mn = n; this.mt = this.params.temp;
-      this.X = new Float64Array(GAS_MAX); this.Y = new Float64Array(GAS_MAX);
-      this.VX = new Float64Array(GAS_MAX); this.VY = new Float64Array(GAS_MAX);
+      this.X = new Float64Array(GAS_CAP); this.Y = new Float64Array(GAS_CAP);
+      this.VX = new Float64Array(GAS_CAP); this.VY = new Float64Array(GAS_CAP);
       const sigma = 0.16 * Math.sqrt(this.params.temp);
-      for (let i = 0; i < GAS_MAX; i++) {
+      for (let i = 0; i < GAS_CAP; i++) {
         this.X[i] = rand(0.02, 0.48); this.Y[i] = rand(0.02, BOX_ASPECT - 0.02);
         const speed = sigma * Math.sqrt(-2 * Math.log(1 - Math.random()));   // 2D Maxwell (Rayleigh) speeds
         const a = Math.random() * TAU;
@@ -976,7 +986,7 @@
       this.X0 = this.X.slice(); this.Y0 = this.Y.slice();
     },
     reverse() {
-      for (let i = 0; i < GAS_MAX; i++) { this.VX[i] = -this.VX[i]; this.VY[i] = -this.VY[i]; }
+      for (let i = 0; i < GAS_CAP; i++) { this.VX[i] = -this.VX[i]; this.VY[i] = -this.VY[i]; }
       this.flashAt = performance.now();
       if (timeScale === 0) setSpeed(0.25);                                   // a reversal you can't see isn't one
       if (this.wallUp) return;                                               // still ordered: nothing to undo yet
@@ -989,8 +999,13 @@
       this.wallUp = true; this.wait = -1.5;                                  // hold the ordered state a little longer
       this.age = 0; this.dir = 1; this.boost = 1; this.rewound = true;
     },
+    resized(wasDefault) {   // the swarm changed size: show more or fewer molecules without restarting
+      this.params.n = wasDefault ? gasDefault() : Math.min(this.params.n, gasMax());
+      this.mn = this.params.n;
+    },
+    isDefault() { return this.params.n === gasDefault(); },
     step(dt) {
-      for (let i = 0; i < this.mn; i++) {
+      for (let i = 0; i < GAS_CAP; i++) {
         let x = this.X[i] + this.VX[i] * dt, y = this.Y[i] + this.VY[i] * dt;
         if (x < 0) { x = -x; this.VX[i] = -this.VX[i]; }
         if (x > 1) { x = 2 - x; this.VX[i] = -this.VX[i]; }
@@ -1004,7 +1019,7 @@
       if (this.params.n !== this.mn) this.reset();                          // a new number of molecules starts over
       if (this.params.temp !== this.mt) {                                    // speeds scale with √temperature
         const f = Math.sqrt(this.params.temp / this.mt);
-        for (let i = 0; i < GAS_MAX; i++) { this.VX[i] *= f; this.VY[i] *= f; }
+        for (let i = 0; i < GAS_CAP; i++) { this.VX[i] *= f; this.VY[i] *= f; }
         this.sigma *= f; this.mt = this.params.temp; this.age /= f;          // same paths, walked faster
       }
       if (this.wallUp && (this.wait += dt) > 1.5) this.removeWall();         // give the ordered state a moment first
@@ -1096,9 +1111,8 @@
   // and pairs break apart (A₂ → 2A) when jostled hard enough. Both run all the time: equilibrium is
   // simply when they happen equally often. Collision energies follow the Boltzmann spread, so the
   // share of collisions that react comes out as e^(−barrier / temperature) without being written in.
-  const ATOM_DOTS = 6;                                    // particles per atom: a ring of 5 and a centre
   const ATOM_SHARE = 0.42;
-  const ATOM_MAX = Math.floor(Math.floor(N * ATOM_SHARE) / ATOM_DOTS);
+  const ATOM_MAX = Math.floor(Math.floor(BASE_N * ATOM_SHARE) / 6);   // 6 dots per atom at the starting size
   const RA = 0.016;                                       // atom radius, in box widths
   const BOND = 1.5 * RA;                                  // distance between the two atoms of a molecule
   const RM = RA + BOND / 2;                               // a molecule's reach when it hits something
@@ -1250,16 +1264,22 @@
     },
     place(p, t) {
       if (p.role === 'box') { placeBoxEdge(p, (p.ri + 0.5) / p.rn, this); return; }
-      const i = (p.ri / ATOM_DOTS) | 0, slot = p.ri % ATOM_DOTS;
-      if (p.role !== 'atom' || i >= this.mn) { placeOutsideBox(p, t, this); return; }
+      // a bigger swarm draws each atom with more dots; dealing them out in turn keeps every dot on its own atom
+      const dots = Math.floor(p.rn / ATOM_MAX), i = p.ri % ATOM_MAX, slot = Math.floor(p.ri / ATOM_MAX);
+      if (p.role !== 'atom' || i >= this.mn || slot >= dots) { placeOutsideBox(p, t, this); return; }
       const s = this.bw, m = this.mate[i], lead = m < 0 ? i : Math.min(i, m);
       const cx = this.bx + this.AX[i] * s, cy = this.by + this.AY[i] * s;
       // how close this atom comes to having enough energy to bond in a head-on hit
       const q = (this.VX[lead] ** 2 + this.VY[lead] ** 2) / (4 * this.params.ea * S0 * S0);
       const hot = clamp((q - 0.3) / 0.7, 0, 1) * (m < 0 ? 1 : 0.35);
       p.tg = Math.max(this.G[i], hot) * 0.95; p.k = 700;
-      if (slot === ATOM_DOTS - 1) { p.tx = cx; p.ty = cy; p.ta = this.ANG[lead]; p.tw = 0.5; return; }
-      const a = (slot / (ATOM_DOTS - 1)) * TAU + (m < 0 ? i : this.ANG[lead]);
+      if (slot === 0) { p.tx = cx; p.ty = cy; p.ta = this.ANG[lead]; p.tw = 0.5; return; }
+      const rim = Math.min(dots - 1, 14), spin = m < 0 ? i : this.ANG[lead];
+      if (slot > rim) {       // past a full rim, extra dots fill the inside evenly (sunflower spacing)
+        const f = slot - rim, a = f * 2.39996 + spin, rr = RA * s * 0.58 * Math.sqrt(f / (dots - 1 - rim));
+        p.tx = cx + Math.cos(a) * rr; p.ty = cy + Math.sin(a) * rr; p.ta = a + Math.PI / 2; p.tw = 0.26; return;
+      }
+      const a = (slot / rim) * TAU + spin;
       const rr = RA * s * 0.8;
       p.tx = cx + Math.cos(a) * rr; p.ty = cy + Math.sin(a) * rr; p.ta = a + Math.PI / 2; p.tw = 0.9;
     },
@@ -1479,7 +1499,7 @@
       const jx = 0.02 * Math.sin(t * 0.6 + p.s3 * 40), jy = 0.02 * Math.cos(t * 0.5 + p.s1 * 40);
       const [mx, my] = tl.stretch(r * Math.cos(a), r * Math.sin(a));
       this.put(p, c, lerp(mx + jx, tl.ca * sd * tl.D + RD * (r * Math.cos(d) + jx), tl.pinch), lerp(my + jy, tl.sa * sd * tl.D + RD * (r * Math.sin(d) + jy), tl.pinch));
-      p.ta = p.s3 * TAU; p.tw = 0.16 * this.alpha(p, c); p.tg = 0; p.k = 30;
+      p.ta = p.s3 * TAU; p.tw = 0.16 * dustDim * this.alpha(p, c); p.tg = 0; p.k = 30;
     },
     lay(p, t, g, c) {         // place particle p as part of cell c of round g
       const tl = this.tl, C = this.params.c, li = p.ri >> g, b = li & 1, j = li >> 1, sd = b ? 1 : -1;
@@ -1578,11 +1598,16 @@
   const SPEEDS = [['Pause', 0], ['¼×', 0.25], ['½×', 0.5], ['1×', 1]];
   let timeScale = 0.25;
 
+  function roleCounts(c) {
+    const counts = c.roles.map(([, f]) => Math.floor(f * N));
+    counts[counts.length - 1] += N - counts.reduce((a, b) => a + b, 0);
+    return counts;
+  }
+
   function assignRoles(c, burstFrom) {
     const order = P.map((_, i) => i);
     for (let i = order.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [order[i], order[j]] = [order[j], order[i]]; }
-    const counts = c.roles.map(([, f]) => Math.floor(f * N));
-    counts[counts.length - 1] += N - counts.reduce((a, b) => a + b, 0);
+    const counts = roleCounts(c);
     let idx = 0;
     c.roles.forEach(([role], r) => {
       for (let i = 0; i < counts[r]; i++) {
@@ -1597,6 +1622,39 @@
         }
       }
     });
+  }
+
+  // Grow or shrink the swarm in place. Every dot keeps its role and its order in it, so shapes just get
+  // denser or sparser; new dots split off from ones already there.
+  function resizeSwarm(n) {
+    n = clamp(Math.round(n), BASE_N, MAX_N);
+    if (n === N) return;
+    const gasWasDefault = entropy.isDefault();
+    N = n;
+    const groups = new Map(current.roles.map(([role]) => [role, []]));
+    for (const p of P) groups.get(p.role).push(p);
+    const counts = roleCounts(current), spare = [];
+    current.roles.forEach(([role], r) => {
+      const g = groups.get(role).sort((a, b) => a.ri - b.ri);
+      while (g.length > counts[r]) spare.push(g.pop());
+    });
+    P.length = 0;
+    current.roles.forEach(([role], r) => {
+      const g = groups.get(role), had = g.length;
+      while (g.length < counts[r]) {
+        let p = spare.pop();
+        if (!p) {
+          p = makeParticle();
+          const from = g[(Math.random() * had) | 0], a = Math.random() * TAU, v = reduceMotion ? 0 : rand(20, 120);
+          if (from) { p.x = from.x; p.y = from.y; p.vx = from.vx + Math.cos(a) * v; p.vy = from.vy + Math.sin(a) * v; }
+        }
+        p.born = T; p.delay = 0;
+        g.push(p);
+      }
+      g.forEach((p, i) => { p.role = role; p.ri = i; p.rn = g.length; P.push(p); });
+    });
+    entropy.resized(gasWasDefault);
+    if (current === entropy) syncControl('n');
   }
 
   function morphTo(c) {
@@ -1683,6 +1741,7 @@
     const input = panel.querySelector(`input[data-k="${key}"]`);
     const def = current.controls && current.controls.find((d) => d.key === key);
     if (!input || !def) return;
+    input.max = def.max;                     // the molecule limit follows the swarm's size
     input.value = current.params[key];
     const out = panel.querySelector(`[data-o="${key}"]`);
     if (out) out.textContent = def.fmt(current.params[key]);
@@ -1710,6 +1769,21 @@
       ui.ke.style.width = `${(r.kf * 100).toFixed(1)}%`;
     }
   }
+
+  // ================================================================ swarm size
+  const dots = $('#dots'), dotsOut = $('#dots-out');
+  function showDots() {
+    dots.value = N;
+    dotsOut.textContent = N.toLocaleString('en');
+    dots.setAttribute('aria-valuetext', `${N} dots`);
+  }
+  dots.min = BASE_N; dots.max = MAX_N;
+  showDots();
+  dots.addEventListener('input', () => {
+    resizeSwarm(parseFloat(dots.value));
+    showDots();
+    try { localStorage.setItem('envisage-dots', String(N)); } catch (e) { /* private mode: size just won't persist */ }
+  });
 
   // ================================================================ search + routing
   const form = $('#search'), q = $('#q'), miss = $('#miss'), chips = $('#chips');
@@ -1830,7 +1904,12 @@
     requestAnimationFrame(tick);
   }
 
+  // A bigger swarm is drawn with finer dots and fainter halos and dust, so shapes gain detail instead of turning solid
+  let grain = 1, haloDim = 1, dustDim = 1;
+
   function draw() {
+    grain = (BASE_N / N) ** 0.25; haloDim = (BASE_N / N) ** 0.7; dustDim = (BASE_N / N) ** 0.55;
+    if (gpu) { drawOnGpu(); return; }
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
     ctx.clearRect(0, 0, W, H);
 
@@ -1852,6 +1931,63 @@
     ctx.globalAlpha = 1;
   }
 
+  // Which picture in the atlas shows this rock right now, and how big it is
+  function rockSize(p) { return (2.6 + (p.len - 1.6) * 1.5 + (p.thick ? 3.4 : 0)) * grain; }   // about 3–11 px across, finer in a big swarm
+  function rockFrame(p) {
+    const spin = p.s3 * TAU + T * (p.s1 - 0.5) * 1.6;                             // each rock tumbles at its own rate
+    return Math.floor((((spin % TAU) + TAU) % TAU) / TAU * ROCK_ROT) % ROCK_ROT;
+  }
+
+  // The same picture as the 2D code below, sent to the GPU in a few big batches (see render.js)
+  function drawOnGpu() {
+    const space = theme === 'space', light = space ? 'lighter' : 'screen';
+    gpu.begin(W, H, DPR);
+
+    const gc = current.glowCenter;
+    if (gc && gc.a > 0.01) {
+      if (space) gpu.push(gc.x, gc.y, gc.r, gc.r, 1, 0, 1, 0.6, 0.25, 0.32 * gc.a, 0, 0);
+      else gpu.push(gc.x, gc.y, gc.r, gc.r, 1, 0, 1, 0.73, 0.38, 0.42 * gc.a, 0, 0);
+      gpu.flush('glow', light);
+    }
+
+    for (const p of P) {
+      if (p.a < 0.03 || p.g <= 0.05) continue;
+      const half = space ? 5 + 15 * p.g : 4 + 12 * p.g;
+      gpu.push(p.x, p.y, half, half, 1, 0, 1, 1, 1, Math.min(1, p.g * p.a * (space ? 0.45 : 0.5) * haloDim), 0, 0);
+    }
+    gpu.flush('sprite', light, 0);
+
+    if (space) {
+      for (const p of P) {
+        const v2 = p.vx * p.vx + p.vy * p.vy;
+        if (p.a < 0.03 || v2 <= 140 * 140) continue;
+        const v = Math.sqrt(v2);
+        gpu.push(p.x - p.vx * 0.0175, p.y - p.vy * 0.0175, v * 0.0175 + 0.5, 0.5, p.vx / v, p.vy / v, 0.84, 0.8, 0.737, 0.22, 0, 0);
+      }
+      gpu.flush('dash', light);
+      for (const p of P) {
+        if (p.a < 0.03) continue;
+        const half = rockSize(p) / 2, f = rockFrame(p), row = ((p.s2 * ROCK_SHAPES) | 0) * 2;
+        gpu.push(p.x, p.y, half, half, 1, 0, 1, 1, 1, p.a, f, row);
+        if (p.g > 0.08) gpu.push(p.x, p.y, half, half, 1, 0, 1, 1, 1, p.a * Math.min(1, p.g * 1.3), f, row + 1);
+      }
+      gpu.flush('sprite', 'over', 1);
+      return;
+    }
+
+    for (const hot of [false, true]) {                                            // glowing dashes go on top
+      for (const p of P) {
+        if (p.a < 0.03 || (p.g > 0.6) !== hot) continue;
+        const sp = Math.hypot(p.vx, p.vy), ang = sp > 60 ? Math.atan2(p.vy, p.vx) : p.ta;
+        const r = (hot ? 2 : p.thick ? 2.1 : 1.35) * grain / 2, half = (p.len + Math.min(sp * 0.018, 12)) * grain / 2 + r;
+        if (hot) gpu.push(p.x, p.y, half, r, Math.cos(ang), Math.sin(ang), 0.788, 0.478, 0.11, 1, 0, 0);
+        else gpu.push(p.x, p.y, half, r, Math.cos(ang), Math.sin(ang), 0.137, 0.141, 0.153, Math.min(0.92, p.a), 0, 0);
+      }
+      if (hot) gpu.flush('dash', 'over'); else gpu.flushFlat();
+    }
+  }
+
+  // ---------------------------------------------------------------- 2D fallback
   // Space theme: tumbling rocks, motion streaks while flying, embers when carrying energy
   function drawAsteroids() {
     // streaks behind fast rocks (mostly visible during the burst), one batched stroke
@@ -1863,7 +1999,7 @@
       if (p.vx * p.vx + p.vy * p.vy > 140 * 140) { streaks.moveTo(p.x, p.y); streaks.lineTo(p.x - p.vx * 0.035, p.y - p.vy * 0.035); ns++; }
       if (p.g > 0.05) {
         const s = 10 + 30 * p.g;
-        ctx.globalAlpha = Math.min(1, p.g * p.a * 0.45);
+        ctx.globalAlpha = Math.min(1, p.g * p.a * 0.45 * haloDim);
         ctx.drawImage(halo, p.x - s / 2, p.y - s / 2, s, s);
       }
     }
@@ -1875,9 +2011,7 @@
     ctx.globalCompositeOperation = 'source-over';
     for (const p of P) {
       if (p.a < 0.03) continue;
-      const size = 2.6 + (p.len - 1.6) * 1.5 + (p.thick ? 3.4 : 0);              // about 3–11 px across
-      const spin = p.s3 * TAU + T * (p.s1 - 0.5) * 1.6;                           // each rock tumbles at its own rate
-      const f = Math.floor((((spin % TAU) + TAU) % TAU) / TAU * ROCK_ROT) % ROCK_ROT;
+      const size = rockSize(p), f = rockFrame(p);
       const row = ((p.s2 * ROCK_SHAPES) | 0) * 2;
       const dx = p.x - size / 2, dy = p.y - size / 2;
       ctx.globalAlpha = p.a;
@@ -1901,12 +2035,12 @@
       if (p.a < 0.03) continue;
       const sp = Math.hypot(p.vx, p.vy);
       const ang = sp > 60 ? Math.atan2(p.vy, p.vx) : p.ta;
-      const len = p.len + Math.min(sp * 0.018, 12);
+      const len = (p.len + Math.min(sp * 0.018, 12)) * grain;
       const hx = Math.cos(ang) * len * 0.5, hy = Math.sin(ang) * len * 0.5;
       if (p.g > 0.05) {
         // halos overlap heavily inside dense shapes, so each one stays faint
         const s = 8 + 24 * p.g;
-        ctx.globalAlpha = Math.min(1, p.g * p.a * 0.5);
+        ctx.globalAlpha = Math.min(1, p.g * p.a * 0.5 * haloDim);
         ctx.drawImage(halo, p.x - s / 2, p.y - s / 2, s, s);
       }
       if (p.g > 0.6) { hot.moveTo(p.x - hx, p.y - hy); hot.lineTo(p.x + hx, p.y + hy); hotCount++; continue; }
@@ -1921,13 +2055,13 @@
     ctx.strokeStyle = '#232427';
     ALPHAS.forEach((a, i) => {
       ctx.globalAlpha = a;
-      ctx.lineWidth = 1.35; ctx.stroke(paths[i][0]);
-      ctx.lineWidth = 2.1; ctx.stroke(paths[i][1]);
+      ctx.lineWidth = 1.35 * grain; ctx.stroke(paths[i][0]);
+      ctx.lineWidth = 2.1 * grain; ctx.stroke(paths[i][1]);
     });
     if (hotCount) {
       ctx.globalAlpha = 1;
       ctx.strokeStyle = '#c97a1c';
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 2 * grain;
       ctx.stroke(hot);
     }
   }
