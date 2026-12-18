@@ -381,6 +381,16 @@ body:not([data-view="concept"]) .stage-meta { opacity: 0; }
   .back { padding: 9px 11px; }
 }
 
+/* Small phones: the theme switch shows just its dots, and the slider gives up its name when the back button is there */
+@media (max-width: 370px) {
+  .top { padding-left: 84px; }
+  .theme .label, body[data-view="concept"] .dots-label { display: none; }
+  .dots { right: 90px; }
+}
+@media (max-width: 310px) {
+  .dots-label, body[data-view="concept"] .dots { display: none; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: .01s !important; transition-delay: 0s !important; }
 }
