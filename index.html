@@ -21,10 +21,15 @@
     <header class="top">
       <button class="back" id="back" type="button" aria-label="Back to all concepts">
         <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path d="M12.5 4 6.5 10l6 6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        All concepts
+        <span class="back-label">All concepts</span>
       </button>
     </header>
     <a class="mark" href="#" aria-label="Envisage home">Envisage</a>
+    <label class="dots">
+      <span class="dots-label">Dots</span>
+      <input type="range" id="dots" step="50">
+      <output id="dots-out" for="dots"></output>
+    </label>
     <div class="seg seg-sm theme" role="group" aria-label="Theme">
       <button type="button" data-theme-set="silver" aria-pressed="true"><span class="dot"></span><span class="label">Silver</span></button>
       <button type="button" data-theme-set="space" aria-pressed="false"><span class="dot"></span><span class="label">Space</span></button>
@@ -63,6 +68,7 @@
     </filter>
   </svg>
 
+  <script src="render.js"></script>
   <script src="app.js"></script>
   <script src="glass.js"></script>
 </body>
