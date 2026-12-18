@@ -35,10 +35,12 @@ export const equilibrium = {
     { type: 'range', key: 'n', label: 'Atoms', min: 20, max: ATOM_MAX - (ATOM_MAX % 2), step: 2, fmt: (v) => `${v}` },
     { type: 'range', key: 'temp', label: 'Temperature', min: 0.6, max: 1.8, step: 0.05, fmt: (v) => (v < 0.85 ? 'Cool' : v < 1.25 ? 'Room' : 'Hot') },
     { type: 'range', key: 'ea', label: 'Energy barrier', min: 0.5, max: 4, step: 0.1, fmt: (v) => (v < 1.4 ? 'Low' : v < 2.6 ? 'Medium' : 'High') },
-    { type: 'action', label: 'Start over', run: () => equilibrium.reset() },
+    { type: 'action', label: 'Start over', run: (c) => c.reset() },
   ],
   note: 'Lower the energy barrier, the way a catalyst does: balance comes sooner, but the final mix is the same. Heat is different. It helps breaking more than forming, so a hot mixture settles with fewer molecules.',
   hint: 'Atoms glow when they move fast enough to bond.',
+
+  compare: { what: 'a cool mix and a hot one', left: { temp: 0.7 }, right: { temp: 1.7 } },
 
   predict: {
     question: 'Atoms here keep pairing into molecules and breaking apart, in balance. What happens if you heat them?',
@@ -185,10 +187,12 @@ export const equilibrium = {
     }
   },
   place(p, t) {
+    p.rigid = false;
     if (p.role === 'box') { placeBoxEdge(p, (p.ri + 0.5) / p.rn, this); return; }
     // a bigger swarm draws each atom with more dots; dealing them out in turn keeps every dot on its own atom
     const dots = Math.floor(p.rn / ATOM_MAX), i = p.ri % ATOM_MAX, slot = Math.floor(p.ri / ATOM_MAX);
     if (p.role !== 'atom' || i >= this.mn || slot >= dots) { placeOutsideBox(p, t, this); return; }
+    p.rigid = true;         // part of a solid ring: it keeps its angle however fast the atom flies
     const s = this.bw, m = this.mate[i], lead = m < 0 ? i : Math.min(i, m);
     const cx = this.bx + this.AX[i] * s, cy = this.by + this.AY[i] * s;
     // how close this atom comes to having enough energy to bond in a head-on hit

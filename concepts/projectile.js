@@ -32,10 +32,12 @@ export const projectile = {
     { type: 'range', key: 'v', label: 'Launch speed', min: 5, max: 30, step: 0.5, fmt: (v) => `${v.toFixed(1)} m/s` },
     { type: 'range', key: 'angle', label: 'Launch angle', min: 5, max: 85, step: 1, fmt: (v) => `${v}°` },
     { type: 'seg', key: 'g', label: 'Gravity', options: [['Moon', 1.62], ['Mars', 3.71], ['Earth', 9.81], ['Jupiter', 24.79]] },
-    { type: 'action', label: 'Launch again', run: () => projectile.relaunch() },
+    { type: 'action', label: 'Launch again', run: (c) => c.relaunch() },
   ],
   note: 'Watch the two arrows on the ball: the flat one (forward speed) never changes, while the upright one shrinks, flips and grows. Try 30° and then 60°: they land in the same spot, and 45° goes farthest.',
   hint: 'Drag the launcher to aim.',
+
+  compare: { what: 'Mars and Earth', left: { g: 3.71 }, right: { g: 9.81 } },
 
   predict: {
     question: 'Two throws at the same speed: one at 30°, one at 60°. Which lands farther away?',
@@ -67,13 +69,15 @@ export const projectile = {
     if (this.t < T) this.t = Math.min(T, this.t + dt);
     else if ((this.hold += dt) > 1.4) this.relaunch();   // rest on the ground for a moment, then fire again
   },
+  scale() {     // 60 m of world fits the stage; zoom out only when a launch would leave the screen
+    const f = this.flight();
+    const base = Math.min(stage.w * 0.84 / 60, stage.h * 0.72 / 30);
+    return Math.min(base, stage.w * 0.84 / Math.max(f.R, 1), stage.h * 0.72 / Math.max(f.H, 1));
+  },
   frame() {
     const f = this.flight();
     this.f = f;
-    // 60 m of world fits the stage; zoom out (smoothly) only when a launch would leave the screen
-    const base = Math.min(stage.w * 0.84 / 60, stage.h * 0.72 / 30);
-    const fit = Math.min(stage.w * 0.84 / Math.max(f.R, 1), stage.h * 0.72 / Math.max(f.H, 1));
-    const goal = Math.min(base, fit);
+    const goal = this.twin ? Math.min(this.scale(), this.twin.scale()) : this.scale();   // side by side, both use one scale
     this.ppm = this.ppm ? lerp(this.ppm, goal, 0.08) : goal;
     this.rb = clamp(stage.h * 0.022, 8, 14);
     this.ox = stage.x + stage.w * 0.08;

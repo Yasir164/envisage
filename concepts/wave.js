@@ -25,6 +25,8 @@ export const wave = {
   note: 'The bracket above the rope is one wavelength, crest to crest. Watch it glide right while the marker stays in its lane.',
   hint: 'The marked point only moves up and down.',
 
+  compare: { what: 'a slow shake and a fast one', left: { f: 0.3 }, right: { f: 0.9 } },
+
   predict: {
     question: 'A wave travels along this rope to the right. What does the marked point do?',
     options: ['Bobs up and down in place', 'Rides along with the wave', 'Drifts slowly to the right'],

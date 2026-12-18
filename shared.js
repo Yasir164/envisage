@@ -28,7 +28,8 @@ export function measureWindow() { DPR = Math.min(devicePixelRatio || 1, 2); W = 
 export const BASE_N = innerWidth < 700 ? 950 : 1600, MAX_N = gpu ? 8000 : 4000;
 export let N = BASE_N;
 try { N = clamp(parseInt(localStorage.getItem('envisage-dots'), 10) || BASE_N, BASE_N, MAX_N); } catch (e) { /* private mode */ }
-export function setN(n) { N = n; }
+export let sides = 1;                                    // 2 when the swarm is split between two pictures
+export function setN(n, s = sides) { N = n; sides = s; }
 
 // A bigger swarm is drawn with finer dots and fainter halos and dust, so shapes gain detail instead of turning solid
 export let grain = 1, haloDim = 1, dustDim = 1;
@@ -52,12 +53,13 @@ export function setSpeed(v) {
 // Keep a slider in step when the visual changes a value (e.g. aiming by dragging the launcher)
 export function syncControl(concept, key) {
   const panel = $('#panel');
-  const input = panel.querySelector(`input[data-k="${key}"]`);
+  const at = concept.side ? `[data-side="${concept.side}"]` : '';   // side by side, each picture has its own column
+  const input = panel.querySelector(`input[data-k="${key}"]${at}`);
   const def = concept.controls && concept.controls.find((d) => d.key === key);
   if (!input || !def) return;
   input.max = def.max;                     // the molecule limit follows the swarm's size
   input.value = concept.params[key];
-  const out = panel.querySelector(`[data-o="${key}"]`);
+  const out = panel.querySelector(`[data-o="${key}"]${at}`);
   if (out) out.textContent = def.fmt(concept.params[key]);
 }
 

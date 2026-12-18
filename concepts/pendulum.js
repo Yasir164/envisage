@@ -21,10 +21,12 @@ export const pendulum = {
     { type: 'range', key: 'L', label: 'String length', min: 0.5, max: 3, step: 0.05, fmt: (v) => `${v.toFixed(2)} m` },
     { type: 'seg', key: 'g', label: 'Gravity', options: [['Moon', 1.62], ['Mars', 3.71], ['Earth', 9.81], ['Jupiter', 24.79]] },
     { type: 'range', key: 'c', label: 'Air resistance', min: 0, max: 0.6, step: 0.01, fmt: (v) => (v === 0 ? 'None' : v < 0.15 ? 'Light' : v < 0.35 ? 'Medium' : 'Heavy') },
-    { type: 'action', label: 'Release from 35°', run: () => pendulum.release() },
+    { type: 'action', label: 'Release from 35°', run: (c) => c.release() },
   ],
   note: 'The mass of the bob is missing from the formula. A heavy bob and a light one, on the same string, swing in step.',
   hint: 'Drag the bob to choose where it starts.',
+
+  compare: { what: 'the Moon and Earth', left: { g: 1.62 }, right: { g: 9.81 } },
 
   predict: {
     question: 'Make the string four times longer. How long does one swing take now?',
@@ -66,7 +68,8 @@ export const pendulum = {
   },
   frame() {
     const { L, g } = this.params;
-    const ppm = stage.h * 0.78 / 3;               // pixels per metre (3 m string fills the stage)
+    let ppm = stage.h * 0.78 / 3;               // pixels per metre (3 m string fills the stage)
+    if (this.twin) ppm = Math.min(ppm, (stage.w / 2 - 40) / (0.574 * Math.max(L, this.twin.params.L)));   // half a stage: fit the longer string's 35° swing, one scale for both
     this.px = stage.x + stage.w * 0.5;
     this.py = stage.y + stage.h * 0.07;
     this.Lpx = L * ppm;
