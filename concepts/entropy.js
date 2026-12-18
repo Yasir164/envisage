@@ -36,6 +36,25 @@ export const entropy = {
   note: 'Nothing pushes the gas to spread; there are just vastly more spread-out arrangements. Reverse every molecule and it un-mixes, so the laws of motion allow it, but only if every single one is flipped exactly. Try 10 molecules: now and then they all drift back by pure luck.',
   hint: 'Faster molecules glow brighter.',
 
+  predict: {
+    question: 'This gas is evenly mixed. What if every molecule turned around and went back the way it came?',
+    options: ['It stays evenly mixed', 'It all gathers on the left again', 'It mixes even more'],
+    answer: 1,
+    why: 'The laws of motion work just as well backwards. You never see it happen because every single molecule would have to turn around at the same instant.',
+    setup() { entropy.seek(3); },
+    * run(lab) {
+      const left = () => entropy.counts().L, text = (n) => `${n} of ${entropy.mn}`;
+      const before = lab.row('On the left before'), after = lab.row('On the left after');
+      before.show(left(), text(left()));
+      yield 1.2;
+      lab.say('Every molecule has just turned around.');
+      entropy.reverse();
+      yield () => entropy.wallUp;
+      after.show(left(), text(left()));
+      yield 1;
+    },
+  },
+
   init() { this.reset(); },
   reset() {
     const n = this.params.n;

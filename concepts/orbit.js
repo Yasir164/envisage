@@ -23,6 +23,24 @@ export const orbit = {
   ],
   note: 'Kepler’s second law: the faint wedge is the area the planet sweeps in one twelfth of an orbit. Near the star it is short and wide, far away long and thin, but its area never changes.',
   hint: 'Change the orbit shape to see the speed change.',
+
+  predict: {
+    question: 'This planet’s orbit is stretched. When does it move fastest?',
+    options: ['Farthest from the star', 'Its speed never changes', 'Closest to the star'],
+    answer: 2,
+    why: 'Falling toward the star speeds the planet up, and climbing away slows it down again. Near the star it has fallen the farthest.',
+    * run(lab) {
+      const speed = () => parseFloat(orbit.readouts().speed);
+      orbit.Mn = Math.PI * 0.75; orbit.hist.length = 0;
+      const far = lab.row('Farthest point'), near = lab.row('Closest point');
+      yield () => orbit.Mn >= Math.PI;
+      far.show(speed(), `${speed().toFixed(0)} km/s`);
+      yield () => orbit.Mn < 1;                                              // back round to the closest point
+      near.show(speed(), `${speed().toFixed(0)} km/s`);
+      yield 1;
+    },
+  },
+
   init() { this.Mn = 0; this.hist = []; },
   simPeriod() { return 7 * Math.sqrt(1 / this.params.M); },
   update(dt) { this.Mn = (this.Mn + dt * TAU / this.simPeriod()) % TAU; },

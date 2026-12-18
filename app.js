@@ -11,6 +11,7 @@
 import { TAU, $, clamp, lerp, rand, reduceMotion, canvas, gpu, BASE_N, MAX_N, N, setN, W, H, DPR, measureWindow, stage, pointer, grain, haloDim, updateGrain, timeScale, setSpeed, syncControl } from './shared.js';
 import { home } from './concepts/home.js';
 import { CONCEPTS } from './concepts/index.js';
+import { openPrediction, closePrediction, tickPrediction } from './predict.js';
 
 const ctx = gpu ? null : canvas.getContext('2d');
 
@@ -266,6 +267,7 @@ function buildPanel(c) {
 
   panel.innerHTML = `
     <h1 class="c-title">${c.name}</h1>
+    <section class="predict" aria-label="Predict first"></section>
     <p class="lede">${c.lede}</p>
     <div class="formula"><div class="eq">${c.formula}</div><p class="eq-live" data-live></p></div>
     <div class="steps-head"><h2>How it works</h2>
@@ -381,6 +383,11 @@ function go(id) { if (location.hash !== `#${id}`) location.hash = id; else route
 $('#back').addEventListener('click', () => { location.hash = ''; });
 addEventListener('keydown', (e) => { if (e.key === 'Escape' && view === 'concept') location.hash = ''; });
 
+function openConcept(c) {
+  view = 'concept'; document.body.dataset.view = 'concept';
+  buildPanel(c); morphTo(c); openPrediction(c);
+}
+
 let routeToken = 0;
 function route() {
   const id = location.hash.slice(1);
@@ -389,6 +396,7 @@ function route() {
   if (!c) {
     view = 'home'; document.body.dataset.view = 'home';
     home.inhaling = false;
+    closePrediction();
     if (current !== home) { home.squeeze = 0.35; morphTo(home); }
     q.value = ''; q.dispatchEvent(new Event('input'));
     return;
@@ -398,14 +406,9 @@ function route() {
     home.inhaling = true;
     view = 'transit'; document.body.dataset.view = 'transit';
     setTimeout(() => {
-      if (token !== routeToken) return;
-      view = 'concept'; document.body.dataset.view = 'concept';
-      buildPanel(c); morphTo(c);
+      if (token === routeToken) openConcept(c);
     }, reduceMotion ? 0 : 480);
-  } else {
-    view = 'concept'; document.body.dataset.view = 'concept';
-    buildPanel(c); morphTo(c);
-  }
+  } else openConcept(c);
 }
 addEventListener('hashchange', route);
 
@@ -442,6 +445,7 @@ function tick(now) {
 
   current.update(current === home ? dt : dt * timeScale);   // the idle cluster always runs at full speed
   current.frame(T);
+  tickPrediction(dt);
 
   // --- simulate particles
   // A stiff spring with a big time step overshoots more every frame until it blows up.

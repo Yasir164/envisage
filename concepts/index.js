@@ -15,6 +15,7 @@
  *   place(p, t)                once per dot: set its target (tx, ty, ta angle), opacity tw, glow tg, stiffness k
  *   phase(), seek(i)           which of the four steps is happening now; jump to step i
  *   readouts()                 the live numbers and the sentence under the formula
+ *   predict                    the question asked first, and the experiment that answers it (see predict.js)
  * Optional: hitTest(x, y) and drag(x, y) to make something draggable, and resized(before) to react when
  * the Dots slider changes the size of the swarm.
  */

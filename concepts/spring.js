@@ -25,6 +25,23 @@ export const spring = {
   ],
   note: 'Pull it twice as far and each bounce still takes the same time: a bigger bounce is also a faster one. The trace on the right is the mass’s height over time, and it draws a wave.',
   hint: 'Drag the mass to stretch the spring.',
+
+  predict: {
+    question: 'Pull the weight down twice as far before letting go. How long does one bounce take?',
+    options: ['The same time', 'Twice as long', 'Half as long'],
+    answer: 0,
+    why: 'It has twice as far to go, but the spring also pulls twice as hard, so it moves twice as fast. The two cancel out.',
+    * run(lab) {
+      for (const [label, x] of [['Pulled 15 cm', 0.15], ['Pulled 30 cm', 0.3]]) {
+        const row = lab.row(label);
+        spring.x = x; spring.v = 0;
+        const T = yield* lab.cycle(() => spring.x);
+        row.show(T, `${T.toFixed(1)} s`);
+        yield 0.8;
+      }
+    },
+  },
+
   init() { this.x = 0.3; this.v = 0; this.hist = []; this.acc = 0; this.dragging = false; },
   deriv(x, v) { const { k, m, c } = this.params; return [v, -(k / m) * x - c * v]; },
   update(dt) {

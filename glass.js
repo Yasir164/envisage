@@ -92,6 +92,7 @@
   // ---------------------------------------------------------------- the active step's droplet
   let blob = null;
   const blobSpring = new EdgeSpring();
+  const layout = new ResizeObserver(() => retargetBlob(true));   // something above the steps grew or shrank: stay with them
 
   function setupBlob() {
     if (!panel.querySelector('.steps')) return;
@@ -100,6 +101,8 @@
     blob.setAttribute('aria-hidden', 'true');
     panel.appendChild(blob);
     blobSpring.ready = false;
+    layout.disconnect();
+    for (const el of panel.children) if (el !== blob) layout.observe(el);
     const s = blobSpring, el = blob;
     items.add({
       el, s,
