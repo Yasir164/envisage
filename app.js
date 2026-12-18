@@ -8,10 +8,11 @@
  * This file runs the swarm, the panel, the search and the drawing. Each concept has its own file in
  * concepts/, and concepts/index.js explains how to add one.
  */
-import { TAU, $, clamp, lerp, rand, reduceMotion, canvas, gpu, BASE_N, MAX_N, N, setN, W, H, DPR, measureWindow, stage, pointer, grain, haloDim, updateGrain, timeScale, setSpeed, syncControl } from './shared.js';
+import { TAU, $, clamp, lerp, rand, reduceMotion, canvas, gpu, BASE_N, MAX_N, N, sides, setN, W, H, DPR, measureWindow, stage, pointer, grain, haloDim, updateGrain, timeScale, setSpeed, syncControl } from './shared.js';
 import { home } from './concepts/home.js';
 import { CONCEPTS } from './concepts/index.js';
 import { openPrediction, closePrediction, tickPrediction } from './predict.js';
+import { createPair, pairPanel, updatePair, pairSize } from './compare.js';
 
 const ctx = gpu ? null : canvas.getContext('2d');
 
@@ -28,6 +29,7 @@ function makeParticle() {
     len: rand(1.6, 5.2),
     s1: Math.random(), s2: Math.random(), s3: Math.random(),
     role: '', ri: 0, rn: 1, born: 0, delay: 0,
+    rigid: false,            // true: never smeared along its motion
   };
 }
 for (let i = 0; i < N; i++) P.push(makeParticle());
@@ -191,7 +193,7 @@ function assignRoles(c, burstFrom) {
   c.roles.forEach(([role], r) => {
     for (let i = 0; i < counts[r]; i++) {
       const p = P[order[idx++]];
-      p.role = role; p.ri = i; p.rn = counts[r];
+      p.role = role; p.ri = i; p.rn = counts[r]; p.rigid = false;
       p.born = T; p.delay = reduceMotion ? 0 : rand(0, 0.55);
       if (burstFrom && !reduceMotion) {   // explode outward with a little swirl
         const dx = p.x - burstFrom.x, dy = p.y - burstFrom.y, d = Math.hypot(dx, dy) || 1;
@@ -205,11 +207,11 @@ function assignRoles(c, burstFrom) {
 
 // Grow or shrink the swarm in place. Every dot keeps its role and its order in it, so shapes just get
 // denser or sparser; new dots split off from ones already there.
-function resizeSwarm(n) {
+function resizeSwarm(n, s = sides) {
   n = clamp(Math.round(n), BASE_N, MAX_N);
-  if (n === N) return;
-  const before = N;
-  setN(n);
+  if (n === N && s === sides) return;
+  const before = N / sides;                // dots per picture
+  setN(n, s);
   const groups = new Map(current.roles.map(([role]) => [role, []]));
   for (const p of P) groups.get(p.role).push(p);
   const counts = roleCounts(current), spare = [];
@@ -233,7 +235,8 @@ function resizeSwarm(n) {
     g.forEach((p, i) => { p.role = role; p.ri = i; p.rn = g.length; P.push(p); });
   });
   for (const c of CONCEPTS) if (c.resized) c.resized(before);
-  if (current.resized) for (const d of current.controls) syncControl(current, d.key);
+  if (current.both) current.resized(before);
+  else if (current.resized) for (const d of current.controls) syncControl(current, d.key);
 }
 
 function morphTo(c) {
@@ -248,6 +251,9 @@ function morphTo(c) {
 const panel = $('#panel');
 const hint = $('#hint');
 let ui = null;
+
+const speedButtons = () => `<div class="seg seg-sm" role="group" aria-label="Playback speed">${SPEEDS.map(([l, v]) =>
+  `<button type="button" data-speed="${v}" aria-pressed="${v === timeScale}"${v === 0 ? ' aria-label="Pause"' : ` aria-label="${v} times speed"`}>${l}</button>`).join('')}</div>`;
 
 function buildPanel(c) {
   if (timeScale === 0) setSpeed(0.25);   // a pause belongs to one concept; a newly opened one starts playing
@@ -269,10 +275,9 @@ function buildPanel(c) {
     <h1 class="c-title">${c.name}</h1>
     <section class="predict" aria-label="Predict first"></section>
     <p class="lede">${c.lede}</p>
+    <button type="button" class="pair-switch" data-pair="open"><span>Side by side</span> Compare ${c.compare.what}</button>
     <div class="formula"><div class="eq">${c.formula}</div><p class="eq-live" data-live></p></div>
-    <div class="steps-head"><h2>How it works</h2>
-      <div class="seg seg-sm" role="group" aria-label="Playback speed">${SPEEDS.map(([l, v]) =>
-        `<button type="button" data-speed="${v}" aria-pressed="${v === timeScale}"${v === 0 ? ' aria-label="Pause"' : ` aria-label="${v} times speed"`}>${l}</button>`).join('')}</div></div>
+    <div class="steps-head"><h2>How it works</h2>${speedButtons()}</div>
     <ol class="steps">${c.steps.map((s, i) => `<li data-step="${i}"><button type="button" class="step" data-seek="${i}" title="Pause here">
       <span class="n">${i + 1}</span><span><span class="st">${s.title}</span><span class="sb">${s.body}</span></span></button></li>`).join('')}</ol>
     <p class="steps-tip">Click a step to pause the motion there.</p>
@@ -295,29 +300,35 @@ function buildPanel(c) {
   };
 }
 
+// Side by side, a control belongs to one of the two pictures; otherwise to the only one
+const ownerOf = (el) => (current.both ? current.both.find((s) => s.side === el.dataset.side) : current);
+
 panel.addEventListener('input', (e) => {
   const k = e.target.dataset.k;
   if (!k || current === home) return;
-  const v = parseFloat(e.target.value);
-  current.params[k] = v;
-  const def = current.controls.find((d) => d.key === k);
-  const out = panel.querySelector(`[data-o="${k}"]`);
-  if (out && def) out.textContent = def.fmt(v);
+  const c = ownerOf(e.target);
+  c.params[k] = parseFloat(e.target.value);
+  syncControl(c, k);
 });
 panel.addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (!b || current === home) return;
   if (b.dataset.speed !== undefined) { setSpeed(parseFloat(b.dataset.speed)); return; }
   if (b.dataset.seek !== undefined) { current.seek(+b.dataset.seek); setSpeed(0); return; }
-  if (b.dataset.act) current.controls[+b.dataset.act].run();
+  if (b.dataset.pair) { if (b.dataset.pair === 'open') openPair(); else if (b.dataset.pair === 'close') closePair(); else current.init(); return; }
+  if (b.dataset.act) for (const c of current.both || [current]) c.controls[+b.dataset.act].run(c);
   if (b.dataset.k) {
-    current.params[b.dataset.k] = parseFloat(b.dataset.v);
+    ownerOf(b).params[b.dataset.k] = parseFloat(b.dataset.v);
     b.parentElement.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
   }
 });
 
 function updatePanel() {
   if (!ui || current === home) return;
+  if (current.both) {
+    if (T - ui.lastText >= 0.25) { ui.lastText = T; updatePair(current, panel); }
+    return;
+  }
   const ph = current.phase();
   if (ph !== ui.phase) {
     ui.steps.forEach((li, i) => li.classList.toggle('on', i === ph));
@@ -334,6 +345,41 @@ function updatePanel() {
   }
 }
 
+// ================================================================ side by side
+let dotsBefore = 0;                       // the swarm's size before it split, to go back to
+
+function openPair() {
+  const c = current;
+  if (!c.compare) return;
+  closePrediction();
+  dotsBefore = N;
+  const size = pairSize();
+  current = createPair(c);                // the dots keep their roles, so the swarm simply divides in two
+  resizeSwarm(size, 2);
+  showDots();
+  document.body.dataset.pair = 'on';
+  setSpeed(1);                            // a comparison is about pace, so it plays at full speed
+  panel.innerHTML = pairPanel(current, speedButtons());
+  panel.scrollTop = 0;
+  hint.textContent = current.hitTest ? 'Both started together. Drag either one.' : 'Both started together.';
+  ui = { lastText: -1 };
+  panel.querySelector('[data-pair]').focus({ preventScroll: true });
+}
+
+// leave side by side; `stay` is false when another page is about to open anyway
+function closePair(stay = true) {
+  if (!current.both) return;
+  const c = current.concept;
+  current = c;
+  resizeSwarm(dotsBefore || N, 1);
+  showDots();
+  delete document.body.dataset.pair;
+  setSpeed(0.25);
+  if (!stay) return;
+  buildPanel(c); openPrediction(c);
+  panel.querySelector('[data-pair]').focus({ preventScroll: true });
+}
+
 // ================================================================ swarm size
 const dots = $('#dots'), dotsOut = $('#dots-out');
 function showDots() {
@@ -344,6 +390,7 @@ function showDots() {
 dots.min = BASE_N; dots.max = MAX_N;
 showDots();
 dots.addEventListener('input', () => {
+  dotsBefore = 0;                         // a size chosen by hand stays, also after leaving side by side
   resizeSwarm(parseFloat(dots.value));
   showDots();
   try { localStorage.setItem('envisage-dots', String(N)); } catch (e) { /* private mode: size just won't persist */ }
@@ -393,6 +440,7 @@ function route() {
   const id = location.hash.slice(1);
   const c = CONCEPTS.find((x) => x.id === id);
   const token = ++routeToken;
+  closePair(false);
   if (!c) {
     view = 'home'; document.body.dataset.view = 'home';
     home.inhaling = false;
@@ -479,8 +527,8 @@ function draw() {
   // warm light thrown onto the background by the energy centre (like the reference's golden floor glow)
   // On grey, 'screen' lightens toward warm white; on black, 'lighter' adds light like a real glow.
   const space = theme === 'space';
-  const gc = current.glowCenter;
-  if (gc && gc.a > 0.01) {
+  for (const gc of current.glows || [current.glowCenter]) {
+    if (!gc || gc.a <= 0.01) continue;
     ctx.globalCompositeOperation = space ? 'lighter' : 'screen';
     const g = ctx.createRadialGradient(gc.x, gc.y, 0, gc.x, gc.y, gc.r);
     g.addColorStop(0, space ? `rgba(255,150,60,${0.32 * gc.a})` : `rgba(255,190,100,${0.42 * gc.a})`);
@@ -506,12 +554,12 @@ function drawOnGpu() {
   const space = theme === 'space', light = space ? 'lighter' : 'screen';
   gpu.begin(W, H, DPR);
 
-  const gc = current.glowCenter;
-  if (gc && gc.a > 0.01) {
+  for (const gc of current.glows || [current.glowCenter]) {
+    if (!gc || gc.a <= 0.01) continue;
     if (space) gpu.push(gc.x, gc.y, gc.r, gc.r, 1, 0, 1, 0.6, 0.25, 0.32 * gc.a, 0, 0);
     else gpu.push(gc.x, gc.y, gc.r, gc.r, 1, 0, 1, 0.73, 0.38, 0.42 * gc.a, 0, 0);
-    gpu.flush('glow', light);
   }
+  gpu.flush('glow', light);
 
   for (const p of P) {
     if (p.a < 0.03 || p.g <= 0.05) continue;
@@ -541,7 +589,7 @@ function drawOnGpu() {
   for (const hot of [false, true]) {                                            // glowing dashes go on top
     for (const p of P) {
       if (p.a < 0.03 || (p.g > 0.6) !== hot) continue;
-      const sp = Math.hypot(p.vx, p.vy), ang = sp > 60 ? Math.atan2(p.vy, p.vx) : p.ta;
+      const sp = p.rigid ? 0 : Math.hypot(p.vx, p.vy), ang = sp > 60 ? Math.atan2(p.vy, p.vx) : p.ta;
       const r = (hot ? 2 : p.thick ? 2.1 : 1.35) * grain / 2, half = (p.len + Math.min(sp * 0.018, 12)) * grain / 2 + r;
       if (hot) gpu.push(p.x, p.y, half, r, Math.cos(ang), Math.sin(ang), 0.788, 0.478, 0.11, 1, 0, 0);
       else gpu.push(p.x, p.y, half, r, Math.cos(ang), Math.sin(ang), 0.137, 0.141, 0.153, Math.min(0.92, p.a), 0, 0);
@@ -596,7 +644,7 @@ function drawDashes() {
   ctx.globalCompositeOperation = 'screen';
   for (const p of P) {
     if (p.a < 0.03) continue;
-    const sp = Math.hypot(p.vx, p.vy);
+    const sp = p.rigid ? 0 : Math.hypot(p.vx, p.vy);
     const ang = sp > 60 ? Math.atan2(p.vy, p.vx) : p.ta;
     const len = (p.len + Math.min(sp * 0.018, 12)) * grain;
     const hx = Math.cos(ang) * len * 0.5, hy = Math.sin(ang) * len * 0.5;

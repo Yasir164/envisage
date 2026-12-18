@@ -1,10 +1,10 @@
 /* Entropy: a gas spreading through a box */
-import { TAU, clamp, rand, sup, BASE_N, MAX_N, N, timeScale, setSpeed, BOX_ASPECT, fitBox, placeBoxEdge, placeOutsideBox } from '../shared.js';
+import { TAU, clamp, rand, sup, BASE_N, MAX_N, N, sides, timeScale, setSpeed, BOX_ASPECT, fitBox, placeBoxEdge, placeOutsideBox } from '../shared.js';
 
 // An ideal gas (molecules bounce off the walls but not each other), so its motion is exactly
 // reversible: that's what lets "Reverse every molecule" un-mix it.
-const gasMax = () => Math.floor(N * 0.4);               // molecules the current swarm can show
-const gasDefault = (dots = N) => Math.floor((Math.min(400, BASE_N * 0.4) * dots) / BASE_N);
+const gasMax = () => Math.floor((N / sides) * 0.4);     // molecules the current swarm can show
+const gasDefault = (dots = N / sides) => Math.floor((Math.min(400, BASE_N * 0.4) * dots) / BASE_N);
 const GAS_CAP = Math.floor(MAX_N * 0.4);                // all of these are simulated, so a bigger swarm reveals
                                                         // molecules that already share the gas's whole history
 const LOG_FACT = [0];                                   // ln(k!) for counting arrangements
@@ -30,11 +30,13 @@ export const entropy = {
   controls: [
     { type: 'range', key: 'n', label: 'Molecules', min: 10, get max() { return gasMax(); }, step: 1, fmt: (v) => `${v}` },
     { type: 'range', key: 'temp', label: 'Temperature', min: 0.4, max: 2.5, step: 0.05, fmt: (v) => (v < 0.8 ? 'Cool' : v < 1.4 ? 'Room' : 'Hot') },
-    { type: 'action', label: 'Start over', run: () => entropy.reset() },
-    { type: 'action', label: 'Reverse every molecule', run: () => entropy.reverse() },
+    { type: 'action', label: 'Start over', run: (c) => c.reset() },
+    { type: 'action', label: 'Reverse every molecule', both: true, run: (c) => c.reverse() },
   ],
   note: 'Nothing pushes the gas to spread; there are just vastly more spread-out arrangements. Reverse every molecule and it un-mixes, so the laws of motion allow it, but only if every single one is flipped exactly. Try 10 molecules: now and then they all drift back by pure luck.',
   hint: 'Faster molecules glow brighter.',
+
+  compare: { what: 'a cool gas and a hot one', left: { temp: 0.5 }, right: { temp: 2.2 } },
 
   predict: {
     question: 'This gas is evenly mixed. What if every molecule turned around and went back the way it came?',

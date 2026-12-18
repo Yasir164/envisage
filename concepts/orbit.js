@@ -24,6 +24,8 @@ export const orbit = {
   note: 'Kepler’s second law: the faint wedge is the area the planet sweeps in one twelfth of an orbit. Near the star it is short and wide, far away long and thin, but its area never changes.',
   hint: 'Change the orbit shape to see the speed change.',
 
+  compare: { what: 'a round orbit and a stretched one', left: { e: 0 }, right: { e: 0.7 } },
+
   predict: {
     question: 'This planet’s orbit is stretched. When does it move fastest?',
     options: ['Farthest from the star', 'Its speed never changes', 'Closest to the star'],

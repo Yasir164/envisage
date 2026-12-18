@@ -21,10 +21,12 @@ export const spring = {
     { type: 'range', key: 'k', label: 'Spring stiffness', min: 5, max: 60, step: 1, fmt: (v) => `${v} N/m` },
     { type: 'range', key: 'm', label: 'Mass', min: 0.2, max: 3, step: 0.05, fmt: (v) => `${v.toFixed(2)} kg` },
     { type: 'range', key: 'c', label: 'Friction', min: 0, max: 0.8, step: 0.01, fmt: (v) => (v === 0 ? 'None' : v < 0.2 ? 'Light' : v < 0.45 ? 'Medium' : 'Heavy') },
-    { type: 'action', label: 'Release from 30 cm', run: () => { spring.x = 0.3; spring.v = 0; } },
+    { type: 'action', label: 'Release from 30 cm', run: (c) => { c.x = 0.3; c.v = 0; } },
   ],
   note: 'Pull it twice as far and each bounce still takes the same time: a bigger bounce is also a faster one. The trace on the right is the mass’s height over time, and it draws a wave.',
   hint: 'Drag the mass to stretch the spring.',
+
+  compare: { what: 'a light weight and a heavy one', left: { m: 0.6 }, right: { m: 2.4 } },
 
   predict: {
     question: 'Pull the weight down twice as far before letting go. How long does one bounce take?',

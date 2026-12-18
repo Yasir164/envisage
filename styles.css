@@ -311,6 +311,40 @@ body:not([data-view="concept"]) .panel-glass * { pointer-events: none; }
 .predict-line { display: flex; align-items: baseline; justify-content: space-between; gap: 18px; margin: 0; font-size: 14.5px; line-height: 1.45; color: var(--ash); }
 .predict-line .quiet { margin: 0; color: var(--ink); }
 
+/* Side by side: two pictures, and a panel with a matching column for each (see compare.js) */
+.pair-labels {
+  position: absolute; left: 24px; right: calc(var(--panel-w) + 48px); top: 72px; bottom: 70px;
+  display: grid; grid-template-columns: 1fr 1fr; pointer-events: none; opacity: 0; transition: opacity .5s;
+  font-size: 17px; font-weight: 600; letter-spacing: -0.01em; text-align: center; line-height: 1.3;
+}
+.pair-labels .right { border-left: 1px solid var(--line); }
+body[data-pair] .pair-labels { opacity: 1; }
+
+.pair-switch {
+  display: block; width: 100%; margin: 18px 0 0; padding: 13px 16px; cursor: pointer;
+  border: 1px solid var(--line-strong); border-radius: 12px; background: transparent;
+  font: 450 15px/1.35 var(--font); color: var(--ink-2); text-align: left; transition: background .2s;
+}
+.pair-switch span { display: block; font-weight: 600; color: var(--ink); }
+.pair-switch[data-pair="close"] { width: auto; font-weight: 550; color: var(--ink); padding: 10px 16px; }
+.pair-switch:hover { background: var(--wash-hover); }
+
+.pair-table { display: grid; gap: 2px; }
+.pair-table > div { display: grid; grid-template-columns: .9fr 1fr 1fr; gap: 12px; align-items: baseline; padding: 9px 0; border-bottom: 1px solid var(--line); }
+.pair-table [role="rowheader"] { font-size: 14px; color: var(--ash); }
+.pair-table [data-r] { font-size: 21px; font-weight: 550; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; font-variation-settings: "wdth" 80; white-space: nowrap; }
+.pair-heads { font-size: 14.5px; font-weight: 600; line-height: 1.3; }
+.pair-acts { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0 0; }
+
+.pair-ctl { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 18px; }
+.pair-ctl.heads { font-size: 14.5px; font-weight: 600; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+.pair-name { grid-column: 1 / -1; font-size: 14.5px; }
+.pair-ctl label { display: grid; gap: 2px; min-width: 0; }
+.pair-ctl output { font-size: 14px; color: var(--ash); font-variant-numeric: tabular-nums; }
+.seg.pair-seg { grid-auto-flow: row; grid-template-columns: 1fr 1fr; align-self: start; }
+.pair-seg .seg-thumb { display: none; }          /* the sliding thumb only knows one row */
+.seg.pair-seg button[aria-pressed="true"] { background: var(--pressed); box-shadow: 0 1px 3px rgba(0, 0, 0, .12); }
+
 .formula { margin: 24px 0 0; padding: 18px 0 0; border-top: 1px solid var(--line); }
 .eq { font-size: 28px; font-weight: 450; letter-spacing: -0.01em; font-variation-settings: "opsz" 48; white-space: nowrap; }
 .eq i { font-style: italic; font-weight: 400; }
@@ -420,6 +454,7 @@ body:not([data-view="concept"]) .stage-meta { opacity: 0; }
   .stage-meta { left: 18px; bottom: auto; top: calc(54vh - 52px); font-size: 13px; }
   .readouts dd { font-size: 19px; }
   .steps-head { flex-wrap: wrap; row-gap: 8px; }
+  .pair-labels { left: 0; right: 0; top: 58px; bottom: calc(46vh + 40px); font-size: 14px; }
   .panel .predict h2 { font-size: 19px; }
   .seg.seg-sm:not(.theme) button { padding: 6px 7px; }
 }

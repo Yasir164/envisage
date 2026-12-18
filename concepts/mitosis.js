@@ -47,10 +47,12 @@ export const mitosis = {
   readoutDefs: [['stage', 'Stage'], ['count', 'Chromosomes'], ['cells', 'Cells']],
   controls: [
     { type: 'range', key: 'c', label: 'Chromosomes', min: 2, max: CHROMO_MAX, step: 1, fmt: (v) => `${v}` },
-    { type: 'action', label: 'Start from one cell', run: () => { Object.assign(mitosis, { gen: 0, ph: 0 }); } },
+    { type: 'action', label: 'Start from one cell', run: (c) => { Object.assign(c, { gen: 0, ph: 0 }); } },
   ],
   note: 'Real cells pause with the chromosomes lined up until every one is hooked from both ends, so each new cell gets a full set. Doubling adds up fast: 10 rounds make 1,024 cells, and about 45 would make the tens of trillions in a human body.',
   hint: 'Each X is one chromosome: two identical copies joined at the middle.',
+
+  compare: { what: 'two chromosomes and six', left: { c: 2 }, right: { c: 6 } },
 
   predict: {
     question: 'This cell has four chromosomes and is about to split in two. How many will each new cell have?',
