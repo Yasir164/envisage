@@ -40,6 +40,34 @@ export const equilibrium = {
   note: 'Lower the energy barrier, the way a catalyst does: balance comes sooner, but the final mix is the same. Heat is different. It helps breaking more than forming, so a hot mixture settles with fewer molecules.',
   hint: 'Atoms glow when they move fast enough to bond.',
 
+  predict: {
+    question: 'Atoms here keep pairing into molecules and breaking apart, in balance. What happens if you heat them?',
+    options: ['More molecules form', 'The balance stays the same', 'Fewer molecules are left'],
+    answer: 2,
+    why: 'Heat speeds up both directions, but breaking apart speeds up more. The mix finds a new balance, with fewer molecules.',
+    setup() { equilibrium.seek(3); for (let k = 0; k < 600; k++) equilibrium.update(1 / 60); },   // well settled
+    * run(lab) {
+      const average = function* (seconds) {                                 // it jitters from moment to moment, so average
+        const until = lab.time + seconds;
+        let sum = 0, n = 0;
+        yield () => { sum += equilibrium.pairs; n++; return lab.time >= until; };
+        return sum / n;
+      };
+      const cool = lab.row('Molecules at room temperature'), hot = lab.row('Molecules when hot');
+      lab.speed(2);
+      lab.say('Counting molecules at room temperature.');
+      const a = yield* average(6);
+      cool.show(a, `about ${Math.round(a)}`);
+      lab.set('temp', 1.8);
+      lab.say('Heating up.');
+      yield* average(5);
+      lab.say('Counting again, now that it’s hot.');
+      const b = yield* average(8);
+      hot.show(b, `about ${Math.round(b)}`);
+      yield 0.8;
+    },
+  },
+
   init() { this.reset(); },
   reset() {
     const n = this.params.n;

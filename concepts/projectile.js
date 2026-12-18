@@ -36,6 +36,24 @@ export const projectile = {
   ],
   note: 'Watch the two arrows on the ball: the flat one (forward speed) never changes, while the upright one shrinks, flips and grows. Try 30° and then 60°: they land in the same spot, and 45° goes farthest.',
   hint: 'Drag the launcher to aim.',
+
+  predict: {
+    question: 'Two throws at the same speed: one at 30°, one at 60°. Which lands farther away?',
+    options: ['30°, the flatter throw', '60°, the higher throw', 'Both land in the same spot'],
+    answer: 2,
+    why: 'The flat throw moves forward fast but lands soon. The high one stays up longer but moves forward slowly. At 30° and 60° the two balance exactly.',
+    * run(lab) {
+      for (const angle of [30, 60]) {
+        const row = lab.row(`Thrown at ${angle}°`);
+        lab.set('angle', angle); projectile.relaunch();
+        yield 0.1;
+        yield () => projectile.landed;
+        row.show(projectile.wx, `${projectile.wx.toFixed(1)} m`);
+        yield 0.8;
+      }
+    },
+  },
+
   init() { this.t = 0; this.hold = 0; this.hist = []; this.dragging = false; this.ppm = 0; },
   relaunch() { this.t = 0; this.hold = 0; this.hist.length = 0; },
   flight() {    // everything the formulas say about the current launch

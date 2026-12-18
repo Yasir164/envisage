@@ -24,6 +24,25 @@ export const wave = {
   ],
   note: 'The bracket above the rope is one wavelength, crest to crest. Watch it glide right while the marker stays in its lane.',
   hint: 'The marked point only moves up and down.',
+
+  predict: {
+    question: 'A wave travels along this rope to the right. What does the marked point do?',
+    options: ['Bobs up and down in place', 'Rides along with the wave', 'Drifts slowly to the right'],
+    answer: 0,
+    why: 'The shape travels, but the rope doesn’t. Each bit only moves up and down, and passes the movement on to the next.',
+    * run(lab) {
+      const along = () => (wave.mx - wave.x0) / wave.ppm, height = () => wave.params.A * 30 * Math.sin(wave.mphi);
+      const crest = lab.row('The wave moved right'), right = lab.row('The marker moved right'), up = lab.row('The marker moved up and down');
+      const start = lab.time, from = along();
+      let top = height(), bottom = top;
+      yield () => { top = Math.max(top, height()); bottom = Math.min(bottom, height()); return lab.time - start >= 4; };
+      const { f, lam } = wave.params, cm = (v) => `${Math.round(v)} cm`;
+      const gone = f * lam * (lab.time - start) * 100, moved = Math.abs(along() - from) * 100;
+      crest.show(gone, cm(gone)); right.show(moved, cm(moved)); up.show(top - bottom, cm(top - bottom));
+      yield 1;
+    },
+  },
+
   init() { this.ph = 0; },
   update(dt) { this.ph += dt * TAU * this.params.f; },
   frame() {

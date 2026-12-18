@@ -25,6 +25,23 @@ export const pendulum = {
   ],
   note: 'The mass of the bob is missing from the formula. A heavy bob and a light one, on the same string, swing in step.',
   hint: 'Drag the bob to choose where it starts.',
+
+  predict: {
+    question: 'Make the string four times longer. How long does one swing take now?',
+    options: ['Four times as long', 'Twice as long', 'The same time'],
+    answer: 1,
+    why: 'Four times the string only doubled the swing. The time grows with the square root of the length, and √4 is 2.',
+    * run(lab) {
+      for (const [label, L] of [['Short string', 0.75], ['Four times longer', 3]]) {
+        const row = lab.row(label);
+        lab.set('L', L); pendulum.release();
+        const T = yield* lab.cycle(() => pendulum.th);
+        row.show(T, `${T.toFixed(1)} s`);
+        yield 0.8;
+      }
+    },
+  },
+
   init() { this.th = 35 * DEG; this.w = 0; this.hist = []; this.dragging = false; },
   release() { this.th = 35 * DEG; this.w = 0; this.hist.length = 0; },
   deriv(th, w) { const { L, g, c } = this.params; return [w, -(g / L) * Math.sin(th) - c * w]; },

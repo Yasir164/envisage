@@ -52,6 +52,22 @@ export const mitosis = {
   note: 'Real cells pause with the chromosomes lined up until every one is hooked from both ends, so each new cell gets a full set. Doubling adds up fast: 10 rounds make 1,024 cells, and about 45 would make the tens of trillions in a human body.',
   hint: 'Each X is one chromosome: two identical copies joined at the middle.',
 
+  predict: {
+    question: 'This cell has four chromosomes and is about to split in two. How many will each new cell have?',
+    options: ['Two', 'Four', 'Eight'],
+    answer: 1,
+    why: 'The cell copied every chromosome first. When the copies part, each new cell gets one of everything: a full set.',
+    * run(lab) {
+      const first = lab.row('The first cell'), left = lab.row('New cell on the left'), right = lab.row('New cell on the right');
+      const C = mitosis.params.c;
+      first.show(C, `${C}`);
+      yield () => mitosis.ph >= 0.86;                                        // split, with a nucleus on each side
+      const onLeft = mitosis.cenX.slice(0, C * 2).filter((x) => x < 0).length;   // count the copies on each side
+      left.show(onLeft, `${onLeft}`); right.show(C * 2 - onLeft, `${C * 2 - onLeft}`);
+      yield 1;
+    },
+  },
+
   init() {
     this.gen = 0; this.ph = 0;
     this.tl = {}; this.cells = []; this.cam = null; this.lastT = null;
