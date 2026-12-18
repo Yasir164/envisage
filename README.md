@@ -55,8 +55,12 @@ It is plain HTML, CSS and JavaScript, with no libraries.
 |---|---|
 | `index.html` | The page itself |
 | `styles.css` | Layout and the two themes |
-| `app.js` | The swarm, all the concepts, search and the panel |
+| `app.js` | Runs the swarm, the search and the panel |
+| `concepts/` | One file per concept, plus `index.js`, which lists them |
+| `shared.js` | Helpers and settings the concepts and `app.js` both use |
 | `render.js` | Draws the swarm on the graphics card with WebGL 2 |
 | `glass.js` | The liquid glass panel |
 
 Every particle has a role, such as "part of the pendulum's rod". On each frame, the current concept says where each role belongs, and every particle chases its spot on a spring. Switching concepts only hands out new roles, so the swarm reshapes itself.
+
+To add a concept, copy a file in `concepts/`, change it, and add it to the list in [`concepts/index.js`](concepts/index.js). The notes at the top of that file explain each part. The button, the search and the panel follow on their own.

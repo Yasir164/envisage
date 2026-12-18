@@ -6,9 +6,7 @@
  * createRenderer(canvas) returns null when WebGL 2 isn't available; app.js then draws in 2D instead.
  * Usage each frame: begin(), then push() any number of shapes and flush() them with a kind and a blend.
  */
-window.createRenderer = (canvas) => {
-  'use strict';
-
+export function createRenderer(canvas) {
   const gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false });
   if (!gl) return null;
 
@@ -202,4 +200,4 @@ window.createRenderer = (canvas) => {
       drawShapes();
     },
   };
-};
+}
